@@ -4,6 +4,7 @@ import cmath
 import importlib
 import math
 import unittest
+from random import Random
 
 from oracq import Bits, Builder, ValidationError, simulate
 from oracq.algorithms.basics.number_theory import (
@@ -14,6 +15,7 @@ from oracq.algorithms.basics.number_theory import (
 from oracq.algorithms.basics.oracle_algorithms import (
     affine_boolean_oracle,
     bernstein_vazirani,
+    run_simon,
     simon_nullspace,
     simon_sample,
 )
@@ -28,6 +30,7 @@ from oracq.algorithms.common.search import amplify_success
 from oracq.algorithms.common.walks import cycle_walk
 from oracq.algorithms.input_model.oracles import (
     StateOracle,
+    abstract_database,
     basis_state,
     gate_database,
     uniform_state,
@@ -90,6 +93,24 @@ class AlgorithmExpansionTests(unittest.TestCase):
         self.assertEqual(simon_nullspace([3], 2), (3,))
         self.assertEqual(len(simon_nullspace([], 3)), 3)
         self.assertEqual(simon_nullspace([1, 2, 4], 3), ())
+
+    def test_simon_host_binds_samples_and_validates_the_promise(self):
+        source = simon_sample(abstract_database("SimonTable", 3, 2)).program()
+        table = [0, 1, 2, 3, 1, 0, 3, 2]
+        result = run_simon(source, table, budget=32, rng=Random(42))
+        self.assertEqual((result.status, result.period), ("recovered", 5))
+        self.assertEqual(simon_nullspace(result.samples, 3), (5,))
+        self.assertGreater(len(simon_nullspace(result.samples[:-1], 3)), 1)
+        exhausted = run_simon(source, table, budget=1, rng=Random(42))
+        self.assertEqual((exhausted.status, exhausted.period), ("budget_exhausted", None))
+        self.assertEqual(exhausted.samples, result.samples[:1])
+        with self.assertRaisesRegex(ValidationError, "nonzero-period promise"):
+            run_simon(source, [0, 0, 1, 2, 1, 3, 2, 3], budget=0)
+
+    def test_one_bit_simon_needs_no_samples(self):
+        source = simon_sample(abstract_database("SimonTable", 1, 1)).program()
+        result = run_simon(source, [1, 1], budget=0)
+        self.assertEqual((result.period, result.samples), (1, ()))
 
     def test_amplification_of_known_quarter_probability(self):
         b = Builder("QuarterSuccess", {"target": Bits(1), "signal": Bits(1)})

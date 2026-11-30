@@ -76,3 +76,7 @@ PYTHONPATH=src /path/to/backend/python tests/verification/verify_oracles.py
 ```
 
 Artifact path: `out/verification/oracles.json`.
+
+### Running the host loop
+
+`run_simon(program, table, budget=k, rng=rng)` accepts an open Simon sampling program and a dense XOR table. It validates the nonzero-period promise, binds the QRAM, and draws independent terminal samples from the reference executor’s input-register marginal. The result contains the samples, a status of `recovered` or `budget_exhausted`, and the recovered period when the kernel becomes one-dimensional. For an ideal Simon sampler on $n$ input bits, $n+k$ independent trials give recovery probability at least $1-2^{-k}$. Pass a seeded `random.Random` for reproducible tests.

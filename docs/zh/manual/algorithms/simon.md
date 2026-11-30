@@ -76,3 +76,7 @@ PYTHONPATH=src <含 pysparq+uniqc 的解释器> tests/verification/verify_oracle
 ```
 
 产物路径：`out/verification/oracles.json`。
+
+### 运行宿主采样循环
+
+`run_simon(program, table, budget=k, rng=rng)` 接受开放的 Simon 采样程序与稠密 XOR 表。它检查非零周期承诺，绑定 QRAM，再从参考执行器计算的输入寄存器终端分布独立采样。返回值包含样本、状态 `recovered` 或 `budget_exhausted`，以及零空间降为一维时恢复出的周期。对于 $n$ 个输入位的理想 Simon 采样器，独立采样 $n+k$ 次的恢复概率至少为 $1-2^{-k}$。测试可传入设置了种子的 `random.Random`。

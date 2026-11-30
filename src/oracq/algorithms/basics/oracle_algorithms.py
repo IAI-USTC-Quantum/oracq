@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from itertools import accumulate
+from random import Random
+from typing import Literal
 
 from oracq.algorithms.input_model.contracts import positive_integer
 from oracq.algorithms.input_model.operators import _name
-from oracq.algorithms.input_model.oracles import XorDatabase, annotate, invoke, resources_for
+from oracq.algorithms.input_model.oracles import (
+    XorDatabase,
+    annotate,
+    invoke,
+    qram_database,
+    resources_for,
+)
 from oracq.infrastructure.builder import Builder, Operation
-from oracq.infrastructure.ir import Bits, ValidationError
+from oracq.infrastructure.execution import simulate
+from oracq.infrastructure.ir import Bits, Program, ValidationError
+from oracq.infrastructure.linking import Binding, bind, unresolved
 
 
 def deutsch_jozsa(function: XorDatabase) -> Operation:
@@ -167,3 +179,69 @@ def simon_nullspace(samples: Iterable[int], width: int) -> tuple[int, ...]:
                 vector |= 1 << pivot
         basis.append(vector)
     return tuple(basis)
+
+
+@dataclass(frozen=True)
+class SimonResult:
+    """Terminal input-register samples and the result of the GF(2) decoder."""
+
+    status: Literal["recovered", "budget_exhausted"]
+    period: int | None
+    samples: tuple[int, ...]
+
+
+def run_simon(
+    program: Program, table: Sequence[int], *, budget: int, rng: Random | None = None
+) -> SimonResult:
+    """Bind an open Simon sampler to a dense XOR table and recover its nonzero period.
+
+    The reference executor computes the terminal marginal once. Each trial independently
+    draws from that marginal with replacement, corresponding to a fresh zero-state run.
+    A table violating Simon's promise raises ValidationError before any trial. A finite
+    budget can expire while several nonzero periods remain compatible with the samples.
+    """
+    positive_integer(budget, "simon.budget", minimum=0)
+    slots = unresolved(program)
+    if len(slots) != 1 or slots[0].paradigm != "database_xor":
+        raise ValidationError("Simon requires one open XOR database")
+    slot = program.module_map[slots[0].name]
+    if tuple(reg.name for reg in slot.registers) != ("address", "data"):
+        raise ValidationError("Simon requires ordered address and data ports")
+    width, data_width = (reg.type.width for reg in slot.registers)
+    positive_integer(width, "simon.width")
+    readout = dict(program.main.attributes).get("readout_register")
+    position = next((i for i, reg in enumerate(program.main.registers)
+                     if reg.name == readout and reg.type == Bits(width)), None)
+    if position is None:
+        raise ValidationError("Simon requires a terminal address-width readout")
+    words = tuple(table)
+    if len(words) != 1 << width:
+        raise ValidationError("Simon requires a full dense table")
+    for word in words:
+        positive_integer(word, "simon.table", minimum=0, maximum=(1 << data_width) - 1)
+    collisions = [address for address, word in enumerate(words) if word == words[0]]
+    if (len(collisions) != 2 or len(set(words)) != len(words) // 2
+            or any(word != words[address ^ collisions[1]] for address, word in enumerate(words))):
+        raise ValidationError("Simon table violates the nonzero-period promise")
+
+    database = qram_database(width, data_width).operation
+    closed = bind(program, {slot.name: Binding(database, {"table": "values"})})
+    samples: list[int] = []
+    basis = simon_nullspace(samples, width)
+    if len(basis) > 1 and budget:
+        state = simulate(closed, {"values": words})
+        marginal: dict[int, float] = {}
+        for registers, amplitude in state.amplitudes.items():
+            address = registers[position]
+            marginal[address] = marginal.get(address, 0.0) + abs(amplitude) ** 2
+        addresses = tuple(marginal)
+        cumulative = tuple(accumulate(marginal.values()))
+        generator = rng if rng is not None else Random()
+        while len(samples) < budget and len(basis) > 1:
+            samples.extend(generator.choices(addresses, cum_weights=cumulative, k=1))
+            basis = simon_nullspace(samples, width)
+    if len(basis) == 1 and basis[0] == collisions[1]:
+        return SimonResult("recovered", basis[0], tuple(samples))
+    if len(basis) <= 1:
+        raise ValidationError("Simon samples disagree with the bound oracle")
+    return SimonResult("budget_exhausted", None, tuple(samples))
