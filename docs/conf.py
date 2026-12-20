@@ -53,6 +53,8 @@ html_theme_options = {
         '<a href="https://arxiv.org/abs/2610.41431">Paper &#8599;</a>'
         '<span class="oq-eco-sep">&middot;</span>'
         '<a href="https://github.com/IAI-USTC-Quantum/oracq">GitHub &#8599;</a>'
+        '<span class="oq-eco-sep">&middot;</span>'
+        '<a href="https://iai-ustc-quantum.github.io/oracq/zh/">中文</a>'
         "</div>"
         "</div>"
     ),

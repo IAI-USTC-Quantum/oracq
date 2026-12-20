@@ -1,8 +1,8 @@
 # OracQ
 
-使用兼容的 OracqVerify 可执行文件[验证编译转换](docs/zh/manual/compiler-verification.md)。
+[English](README.md) · **简体中文** · [英文文档（默认）](https://iai-ustc-quantum.github.io/oracq/) · [中文文档](https://iai-ustc-quantum.github.io/oracq/zh/) · [战略路线图](docs/zh/roadmap.md) · [OracqVerify (Lean 4)](https://quantum-atlas-ai.github.io/OracqVerify/)
 
-[English](README.md) · **简体中文**
+使用兼容的 OracqVerify 可执行文件[验证编译转换](docs/zh/manual/compiler-verification.md)。
 
 [![CI](https://github.com/IAI-USTC-Quantum/oracq/actions/workflows/python-ci.yml/badge.svg)](https://github.com/IAI-USTC-Quantum/oracq/actions/workflows/python-ci.yml)
 [![Docs](https://github.com/IAI-USTC-Quantum/oracq/actions/workflows/docs.yml/badge.svg)](https://github.com/IAI-USTC-Quantum/oracq/actions/workflows/docs.yml)

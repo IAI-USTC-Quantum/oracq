@@ -18,6 +18,8 @@
 [**Qatlib**](https://github.com/quantum-atlas-ai/qatlib) &middot;
 [**Paper (arXiv)**](https://arxiv.org/abs/2610.41431)
 
+**English** &middot; [简体中文](README.zh-CN.md)
+
 </div>
 
 ---

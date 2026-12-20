@@ -1,5 +1,7 @@
 # Strategic Roadmap
 
+**English** · <a href="zh/roadmap.html">简体中文</a>
+
 *Proof-Carrying Quantum Scientific Computing &amp; Verifiable FTQC Compilation*
 
 This roadmap defines the multi-stage architectural direction shared by **OracQ**, [**OracqVerify**](https://quantum-atlas-ai.github.io/OracqVerify/), and [**Qatlib**](https://github.com/quantum-atlas-ai/qatlib). It explicitly separates **shipped capabilities** from **planned milestones** so researchers and external contributors can inspect both what is verified today and where the ecosystem is headed.

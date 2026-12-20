@@ -17,6 +17,28 @@ globals().update(_namespace)
 # relative to this zh/ source directory.
 language = "zh_CN"
 html_search_language = "oracq"
-html_title = "oracq 文档"
+html_title = "OracQ 中文文档"
 html_static_path = ["../_static"]
 exclude_patterns = ["_build/**"]
+html_theme_options = {
+    **html_theme_options,
+    "announcement": (
+        '<div class="oq-eco-bar">'
+        '<div class="oq-eco-links">'
+        '<span class="oq-eco-label">Verified FTQC Stack</span>'
+        '<a class="oq-eco-pill is-active" href="https://iai-ustc-quantum.github.io/oracq/zh/">OracQ</a>'
+        '<a class="oq-eco-pill" href="https://quantum-atlas-ai.github.io/OracqVerify/">OracqVerify &#8599;</a>'
+        '<a class="oq-eco-pill" href="https://github.com/quantum-atlas-ai/qatlib">Qatlib &#8599;</a>'
+        "</div>"
+        '<div class="oq-eco-meta">'
+        '<a href="https://iai-ustc-quantum.github.io/oracq/zh/roadmap.html">路线图</a>'
+        '<span class="oq-eco-sep">&middot;</span>'
+        '<a href="https://arxiv.org/abs/2610.41431">论文 &#8599;</a>'
+        '<span class="oq-eco-sep">&middot;</span>'
+        '<a href="https://github.com/IAI-USTC-Quantum/oracq">GitHub &#8599;</a>'
+        '<span class="oq-eco-sep">&middot;</span>'
+        '<a href="https://iai-ustc-quantum.github.io/oracq/">English</a>'
+        "</div>"
+        "</div>"
+    ),
+}

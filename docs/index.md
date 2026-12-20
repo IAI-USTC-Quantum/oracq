@@ -6,7 +6,10 @@ hide-toc: true
 
 <div class="oq-hero">
 <div class="oq-hero-copy">
+<div class="oq-eyebrow-row">
 <p class="oq-eyebrow">OracQ &middot; Verified Quantum Scientific Computing</p>
+<span class="oq-lang-switch"><strong>English</strong> &middot; <a href="zh/index.html">简体中文</a></span>
+</div>
 <p class="oq-hero-title">Keep quantum algorithms open until the oracle is proved</p>
 <p class="oq-hero-lead">
 OracQ is an embedded Python language and register-level intermediate representation (RIR) for fault-tolerant scientific computing. Express algorithms once against typed oracle contracts, swap gate networks, QRAM snapshots, and compiled reversible arithmetic without regenerating the caller, and discharge binding and compiler obligations in Lean&nbsp;4 with <a href="https://quantum-atlas-ai.github.io/OracqVerify/">OracqVerify</a>.

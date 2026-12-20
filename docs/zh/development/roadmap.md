@@ -2,7 +2,9 @@
 
 <a href="../../development/roadmap.html">English</a> · **简体中文**
 
-本轮先整理代码和文档，再扩展一批可实际生成线路的算法。所有工作在 oracq 仓库内完成，保留已有未提交改动。
+> **查看面向未来的完整生态规划？** 请阅读公开[战略路线图](../roadmap.md)，了解可复现 Oracle 对比、FTQC 2.0 测量反计算验证、AI 可验证编译及与 [OracqVerify](https://quantum-atlas-ai.github.io/OracqVerify/) 的联合演进。
+
+本页记录 `oracq` 仓库内已完成的目录整理与算法扩展面板。
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
