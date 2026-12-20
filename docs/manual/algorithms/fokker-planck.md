@@ -12,16 +12,18 @@ $$
 p'=-\partial_x(a\,p)+\partial_{xx}(D\,p).
 $$
 
-This module performs a zero-flux finite-volume discretization on a uniform grid, obtaining a discrete generator $G$ whose column sums vanish (convention $p'=Gp$); after $G$ becomes a {obj}`BlockEncoding <oracq.algorithms.input_model.operators.BlockEncoding>` via an explicit Pauli expansion, it is assembled into a {obj}`QODEProblem <oracq.algorithms.qode.ode.QODEProblem>` / {obj}`LinearODE <oracq.algorithms.qode.ode_models.LinearODE>` and handed to the existing linear ODE solvers (LCHS and others). The dissipativity of the generator is an input-model declaration, not proven by the language. The module also provides pure-Python classical witness tools (matrix exponential, Euler evolution, moments, discrete and continuous stationary references) for numerical cross-checks.
+A conservative finite-volume stencil gives a generator $G$ with zero column sums. Use `evolution` for sparse QRAM access, including grids with padding. For small power-of-two grids, `generator_encoding` provides a Pauli expansion. Both paths use density amplitudes when solving $p'=Gp$.
 
 ## Interface and input model
 
 ```python
 FokkerPlanckProblem(drift, diffusion, grid)
-problem.generator_matrix() / generator_encoding() / qode_problem(initial=None)
+problem.generator_matrix() / generator_encoding() / qode_problem(initial=None, *, shift=0.0)
 problem.linear_ode(initial=None)
-sde_state_preparation(probabilities, *, implementation="gate", angle_width=8, work_width=0)
-sde_state_angles(probabilities, *, angle_width=8)
+problem.evolution(probabilities, time, *, angle_width=16, shift=0.0)
+FokkerPlanckProblem.from_mesh(grid, drift, diffusion, *, first_center=0.0)
+sde_state_preparation(probabilities, *, implementation="gate", encoding="sampling", angle_width=8, work_width=0)
+sde_state_angles(probabilities, *, angle_width=8, encoding="sampling")
 matrix_exponential(matrix, time=1.0)
 evolve_distribution(matrix, initial, time, *, steps=None)
 distribution_moments(points, probabilities, orders=(1, 2))
@@ -31,18 +33,24 @@ boltzmann_distribution(problem)
 
 API entries: {obj}`FokkerPlanckProblem <oracq.algorithms.qode.sde.FokkerPlanckProblem>`, {obj}`sde_state_preparation <oracq.algorithms.qode.sde.sde_state_preparation>`, {obj}`sde_state_angles <oracq.algorithms.qode.sde.sde_state_angles>`, {obj}`matrix_exponential <oracq.algorithms.qode.sde.matrix_exponential>`
 
-- {obj}`FokkerPlanckProblem <oracq.algorithms.qode.sde.FokkerPlanckProblem>`: the input model is CP (drift, diffusion, and grid coordinates parameterized directly), producing a BE + SP. `drift` / `diffusion` may be constants or pointwise vectors (diffusion requires $D\ge 0$), and `grid` must be a strictly increasing uniform grid; derived attributes `points`, `spacing`, `size`, `width` (the number of grid points must be a power of two).
-- {obj}`generator_encoding() <oracq.algorithms.input_model.qham.generator_encoding>`: a small-grid BE from an explicit Pauli expansion, supporting only `width <= 5` (at most 32 points); large instances need an access oracle, and no quantum speedup is claimed.
-- `qode_problem(initial=None)`: returns a `QODEProblem` (`dissipative=True`, `evidence="fokker_planck_zero_flux_finite_volume; dissipative caller-declared"`), with the default initial state a uniform superposition.
+- `FokkerPlanckProblem` takes constant or pointwise drift and nonnegative diffusion on a strictly increasing uniform grid.
+- `generator_encoding()` supports at most 32 points. For larger grids, `problem.evolution(probabilities, time, angle_width=16, shift=0.0)` returns an `EvolutionProblem` for `qode_solve`. It includes the QRAM snapshots and initial density norm. Readout restores the shift factor.
+- `qode_problem` evolves density amplitudes. Use `sde_state_preparation(p, encoding="density")` and the same encoding for QRAM angles. Sampling uses square-root amplitudes. Zero flux alone does not guarantee Euclidean dissipativity. An explicit `shift` subtracts a scalar identity and requires multiplication by `exp(shift*t)` after evolution.
 - `linear_ode(initial=None)`: a `LinearODE` view of the same problem as $u'=-Au$ ($A=-G$), with label `"fokker_planck_minus_A"`.
 - {obj}`sde_state_preparation <oracq.algorithms.qode.sde.sde_state_preparation>`: encodes the discrete distribution as a {obj}`StatePreparation <oracq.algorithms.input_model.oracles.StatePreparation>` with amplitudes $\sqrt{p_i}$; `"gate"` is the reused-rotation implementation and `"qram"` the QRAM angle-table implementation (paired with {obj}`sde_state_angles <oracq.algorithms.qode.sde.sde_state_angles>` to generate the binding data).
 - Classical witness tools: {obj}`matrix_exponential <oracq.algorithms.qode.sde.matrix_exponential>` (scaling and squaring + Taylor), {obj}`evolve_distribution <oracq.algorithms.qode.sde.evolve_distribution>` (exact via the matrix exponential or explicit Euler), {obj}`distribution_moments <oracq.algorithms.qode.sde.distribution_moments>`, {obj}`stationary_distribution <oracq.algorithms.qode.sde.stationary_distribution>` / {obj}`boltzmann_distribution <oracq.algorithms.qode.sde.boltzmann_distribution>`.
 
 ## Implementation notes
 
-The discretization happens on the faces between adjacent grid points, with the face coefficient taken as the two-point average; the forward/backward rates are $\bigl(\tfrac{a}{2}+\tfrac{D}{h}\bigr)/h$ and $\bigl(\tfrac{a}{2}-\tfrac{D}{h}\bigr)/h$ respectively, written into $G$ in conservative form so that each column sums to exactly zero (zero-flux boundary). The discrete stationary state has an exact closed form: the ratio of adjacent points is $(1+u)/(1-u)$, where $u=ah/(2D)$ is the effective grid Péclet number on the face; when $|u|\ge 1$ the central-difference stationary state is no longer positive and an error is raised directly. The discrete adjacent ratio of the continuous stationary reference $p\propto\exp(\int a/D\,dx)$ is $e^{2u}$, differing from the discrete stationary state by $O(h^2)$.
+Let $\bar a=(a_j+a_{j+1})/2$ on a face. The Itô flux is
 
-The dissipation declaration and the initial-value norm enter the solving protocol through the `evidence` / `dissipative` fields of `QODEProblem` (see [QODE problem and protocol](qode-problem.md)); the QRAM state preparation accepts only non-negative real amplitudes, and signed or complex phases require a separate implementation.
+$$
+J_{j+1/2}=\bar a(p_j+p_{j+1})/2-(D_{j+1}p_{j+1}-D_jp_j)/h.
+$$
+
+Each interior face contributes opposite increments to its two cells. At zero flux the adjacent density ratio is $(D_j+\bar a h/2)/(D_{j+1}-\bar a h/2)$. The stationary solver requires both factors to be positive. The continuous stationary reference is proportional to $\exp(\int a/D\,dx)/D$ for positive diffusion.
+
+For a sparse generator, the dissipativity check uses the symmetric part's row bound and QRAM quantization error. A conservative test can reject a dissipative problem. The general `ArrayInput` supports signed and complex data, while this probability interface requires nonnegative values.
 
 ## Validation approach
 
@@ -94,14 +102,14 @@ Artifacts: `out/verification/nt_qlss_sde.json` (7 `sde-*` cases in total).
 
 This section is the ode group's supplementary validation of the `QODEProblem` consumption chain (alongside the input-model validation of the nt_qlss_sde group in the previous section), in `tests/verification/verify_ode.py`. All classical references are independent: `scipy.linalg.expm` and the in-library pure-Python `sde.matrix_exponential` cross-check each other, plus a numpy per-branch LCHS simulation; the quantum programs run on the real backends reference and OriginIR-ext.
 
-**Experiment design**: the zero-flux discretized generator of a 4-point OU grid ($\theta=1$, $D=0.5$, grid $(-1.5,-0.5,0.5,1.5)$) is assembled into a `QODEProblem` via `generator_encoding()` (explicit Pauli-expansion BE) and `qode_problem(initial)` (Boltzmann root-amplitude initial state, `dissipative=True`), then solved at $t=0.3$ by the `solve` of `linear_qode("lchs")` (Cauchy cutoff=2, Taylor degree 2); the post-selected block is checked against an independent simulation of the $L+iH$ decomposition and the exact propagator.
+**Experiment design**: the zero-flux discretized generator of a 4-point OU grid ($\theta=1$, $D=0.5$, grid $(-1.5,-0.5,0.5,1.5)$) is assembled into a `QODEProblem` via `generator_encoding()` (explicit Pauli-expansion BE) and `qode_problem(initial, shift=1.0)` (Boltzmann density amplitudes and a unit shift, `dissipative=True`), then solved at $t=0.3$ by the `solve` of `linear_qode("lchs")` (Cauchy cutoff=2, Taylor degree 2); the post-selected block is checked against an independent simulation of the $L+iH$ decomposition and the exact propagator.
 
 **Key metrics**:
 
 | Case | Scale | Paths | Metric | Value |
 |---|---|---|---|---|
-| lchs-fokker-planck-ou | 16 qubits | reference, originir | implementation error (vs independent simulation) | 1.1e-16 |
-| ditto | | | method error (quadrature + Taylor remainder, informational) | 7.9e-2 |
+| lchs-fokker-planck-ou | 4 cells | reference, originir | implementation error (vs independent simulation) | 6.0e-17 |
+| ditto | | | method error (quadrature + Taylor remainder, informational) | 9.95e-3 |
 | ditto | | | cross-check of the two classical references (scipy vs sde matrix exponential) | 1.1e-16 |
 | ditto | | | `qode_dissipative_promise` pass-through | True |
 

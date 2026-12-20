@@ -42,7 +42,7 @@ class HandCountTests(unittest.TestCase):
         self.assertEqual(estimate.qubits, 4)
         self.assertEqual(estimate.qram_total, 0)
         self.assertEqual(
-            estimate.t_total(1e-10), 1 + 3 * estimate.synthesis_t_per_rotation(1e-10)
+            estimate.t_total(1e-10), 1 + 3 * estimate.synthesis_t_per_rotation(1e-10 / 3)
         )
 
     def test_add_const_staircase(self):
@@ -55,6 +55,33 @@ class HandCountTests(unittest.TestCase):
         b.add_const(b["w"], 7)
         estimate = estimate_resources(b.finish().program())
         self.assertEqual(estimate.atoms, Counter({"toffoli": 1, "h": 4, "cz": 2, "x": 3}))
+
+    def test_controlled_high_bit_and_load(self):
+        for value in range(8):
+            b = Builder("HighAdd", {"w": UInt(3), "controls": Bits(3)})
+            with b.control(b["controls"]):
+                b.add_const(b["w"], value)
+            program = b.finish().program()
+            count = estimate_resources(program)
+            self.assertEqual(export_strict(program).text.splitlines()[0], f"QINIT {count.qubits}")
+        b = Builder(
+            "ConditionalMemory", {"c": Bits(3), "a": UInt(1), "d": UInt(2)}, {"mem": QRAM(1, 2)}
+        )
+        with b.control(b["c"], 1):
+            b.qram("mem", b["a"], b["d"])
+        count = b.finish().estimate()
+        self.assertEqual(count.qram_total, 1)
+        self.assertEqual(count.atoms, Counter(x=4))
+
+    def test_total_error_allocation(self):
+        b = Builder("RepeatedAngle", {"q": Bits(1)})
+        with b.repeat(2**12):
+            b.ry(b["q"], 0.37)
+        cost = b.finish().estimate()
+        self.assertEqual(cost.t_synthesis(0.125), 2**12 * 3 * 15)
+        self.assertEqual(cost.synthesis_t_per_rotation(5e-324), 3 * 1074)
+        with self.assertRaises(ValidationError):
+            cost.t_synthesis(0)
 
     def test_controlled_gate_uses_controlled_u3_recipe(self):
         b = Builder("ch", {"q": Bits(2)})
@@ -77,7 +104,9 @@ class HandCountTests(unittest.TestCase):
 
     def test_zero_control_flip_cost(self):
         b = Builder("zc", {"c": Bits(2), "t": Bits(1)})
-        with b.control(b["c"], 1):  # 01: one zero bit; the emitted row group flips once on each side
+        with b.control(
+            b["c"], 1
+        ):  # 01: one zero bit; the emitted row group flips once on each side
             b.x(b["t"])
         estimate = estimate_resources(b.finish().program())
         self.assertEqual(estimate.atoms, Counter({"x": 2, "toffoli": 1}))
@@ -164,7 +193,18 @@ class StrictNetlistCrossTests(unittest.TestCase):
             for line in export_strict(program).text.splitlines()
             if line.startswith("QINIT ")
         )
-        self.assertEqual(estimate.qubits + estimate.mcx_ancilla, qinit)
+        self.assertEqual(estimate.qubits, qinit)
+
+    def test_fredkin_workspace(self):
+        for controls in range(1, 6):
+            b = Builder("Fredkin", {"a": UInt(1), "b": UInt(1), "c": Bits(controls)})
+            with b.control(b["c"], 0):
+                b.swap(b["a"], b["b"])
+            p = b.finish().program()
+            self.compare(p)
+            self.assertEqual(
+                export_strict(p).text.splitlines()[0], f"QINIT {estimate_resources(p).qubits}"
+            )
 
     def test_flat_xor_swap(self):
         b = Builder("flatxs", {"a": UInt(2), "b": UInt(2), "c": Bits(1)})
@@ -210,8 +250,11 @@ class WallTimeTests(unittest.TestCase):
         self.assertEqual(result["atoms"]["toffoli"], ledger.toffoli * 1e-6)
         self.assertEqual(result["qram_queries"], {"bank": 4e-7})
         self.assertEqual(result["rotations"], {"rz": axes["rz"] * 3e-8})
-        expected = (sum(count * per_atom[atom] for atom, count in ledger.atoms.items())
-                    + 4e-7 + axes["rz"] * 3e-8)
+        expected = (
+            sum(count * per_atom[atom] for atom, count in ledger.atoms.items())
+            + 4e-7
+            + axes["rz"] * 3e-8
+        )
         self.assertAlmostEqual(result["total_s"], expected)
 
     def test_unpriced_counted_cost_is_rejected(self):

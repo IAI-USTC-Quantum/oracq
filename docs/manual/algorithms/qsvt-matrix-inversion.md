@@ -6,13 +6,13 @@
 
 ## Overview
 
-Given a block encoding of a Hermitian matrix $A$, construct a block encoding that approximates $A^{-1}$. The implementation follows the quantum singular value transformation framework of Gilyén et al. (Gilyén et al. 2019, [arXiv:1806.01838](https://arxiv.org/abs/1806.01838)): a polynomial transform is applied to the singular values $x$, with the target polynomial being the odd-extension inversion polynomial
+Given a block encoding of an invertible square matrix $A$, construct a block encoding that approximates $A^{-1}$. The implementation follows the quantum singular value transformation framework of Gilyén et al. (Gilyén et al. 2019, [arXiv:1806.01838](https://arxiv.org/abs/1806.01838)): a polynomial transform is applied to the singular values $x$, with the target polynomial being the odd-extension inversion polynomial
 
 $$
 J_b(x) = \frac{1-(1-x^2)^b}{x}, \qquad f(x) = c \cdot J_b(x),
 $$
 
-where the odd-power coefficients $(-1)^m \binom{b}{m+1}$ are given analytically and the scaling constant $c$ is chosen so that $\lVert f \rVert_\infty \le 1/3$. On $|x| \ge 1/\kappa$, $f(x)$ approximates $c/x$ with relative error at most `error`; the truncation parameter $b$ is determined by the condition number $\kappa$ and `error`, and the polynomial degree is $d = 2b - 1$.
+where the odd-power coefficients $(-1)^m \binom{b}{m+1}$ are given analytically and $c$ is chosen on a numerical grid so that $\lVert f \rVert_\infty \le 1/3$. On $|x| \ge 1/\kappa$, $f(x)$ approximates $c/x$ with relative error at most `error`; the truncation parameter $b$ is determined by the normalized inverse norm bound $\kappa$ and `error`, and the polynomial degree is $d = 2b - 1$.
 
 ## Interface and input model
 
@@ -23,7 +23,7 @@ qsvt_matrix_inversion(a, kappa, *, error=0.05)
 API entry: {obj}`qsvt_matrix_inversion <oracq.algorithms.common.qsvt.qsvt_matrix_inversion>`
 
 - `a`: a {obj}`BlockEncoding <oracq.algorithms.input_model.operators.BlockEncoding>`, the block encoding of the matrix to invert (input model BE).
-- `kappa`: the condition number $\kappa$, which must be a finite number not less than 1.
+- `kappa` is a finite $\kappa\ge 1$ satisfying $\sigma_{\min}(A/\alpha)\ge 1/\kappa$.
 - `error`: the relative approximation error, which must lie in $(0, 1)$.
 
 Returns a `BlockEncoding` whose zero-signal block is approximately `inverse_scale · A⁻¹`. Module attributes:
@@ -31,16 +31,31 @@ Returns a `BlockEncoding` whose zero-signal block is approximately `inverse_scal
 | Attribute | Meaning |
 |---|---|
 | `algorithm` | `"qsvt_matrix_inversion"` |
-| `be_alpha` | normalization of the output BE (1.0 for this algorithm) |
+| `be_alpha` | $1/(c\alpha)$, the reciprocal of `inverse_scale` |
 | `kappa` / `error` | echo of the call parameters |
 | `qsp_degree` | the synthesized polynomial degree $d = 2b - 1$ |
 | `inverse_scale` | the output scaling $c \cdot \alpha$ ($\alpha$ is the input BE normalization) |
 
 ## Implementation notes
 
-The degree is derived in closed form from $\kappa$ and `error`: $b = \max\!\bigl(1,\ \lceil \log(1/\varepsilon) / -\log(1 - 1/\kappa^2) \rceil\bigr)$, and $b = 1$ when $\kappa = 1$; if the required degree exceeds the synthesis cap of 40 and no replacement synthesizer is provided, a {obj}`ValidationError <oracq.infrastructure.ir.ValidationError>` is raised, and the caller must relax `error` or plug in an external synthesizer through the `synthesizer` parameter (such as `qsp_pyqsp.PyqspSynthesizer`). Note that crossing the degree guard is not the same as crossing the representation limit: the coefficient-level pipeline distorts above roughly degree 40 (see the numerical boundaries in [QSP phase synthesis](qsp-phase-synthesis.md)), and high-degree targets should be constructed in the Chebyshev basis.
+For $\kappa>1$, use the smallest positive integer
+$b=\lceil\log(0.999\varepsilon)/\log(1-1/\kappa^2)\rceil$
+that bounds truncation by $0.999\varepsilon$. For $\kappa=1$, use $b=1$.
+The remaining margin covers phase synthesis. The module records the
+polynomial bound in `truncation_error` and the synthesis tolerance in
+`phase_tolerance`. A numerical check compares the realized response
+with the reciprocal on a grid including both endpoints of the band.
+Under the singular-value promise, `block_error` declares the absolute
+error bound $\varepsilon\kappa/\alpha$.
 
-The target polynomial $f$ is not saturated at the endpoints ($|f(\pm 1)| < 1$), so phases can be synthesized only with a nonzero imaginary-part completion $h$ (see the realizability conditions in the module docstring). After synthesis, the real part is extracted with the LCU combination $(U_\Phi + U_{-\Phi})/2$ — $-Φ$ realizes exactly the conjugate polynomial $\bar{P}$ — and the resulting block encoding is $f(A/\alpha)$. Phase synthesis uses complementary-polynomial root finding plus layer stripping; after each synthesis a round-trip self-check runs through {obj}`qsp_response <oracq.algorithms.common.qsvt.qsp_response>`, and ill-conditioned inputs are rejected outright.
+The bundled synthesizer has a degree limit of 40. Callers can supply
+`qsp_pyqsp.PyqspSynthesizer` via `synthesizer`. High-degree monomial
+coefficients lose precision. Failed numerical checks raise
+{obj}`ValidationError <oracq.infrastructure.ir.ValidationError>`.
+For high degrees, construct targets in the Chebyshev basis as described
+in [QSP phase synthesis](qsp-phase-synthesis.md).
+
+The two phase sequences extract the real part of the odd polynomial. For $A=U\Sigma V^\dagger$ this yields $U f(\Sigma/\alpha)V^\dagger$. Taking the adjoint exchanges the singular vector bases, so the projected block approximates $c\alpha A^{-1}$. The bound $\kappa$ must cover $\alpha/\sigma_{\min}$. `make_qsvt_qlss` uses this convention.
 
 Applicability boundary: the input must be a block encoding, not a sparse oracle or QRAM; a matrix not yet block-encoded must first be adapted through `block_encoding.py` / `sparse.py` / `lowrank.py` and the like. The synthesis degree of the default route is subject to the cap of 40, so combinations of large $\kappa$ and small `error` fail at generation time rather than silently degrading; with a replacement synthesizer plugged in, the coefficient-level representation limit still applies, and out-of-range inputs are explicitly rejected by the round-trip guard (the degree-585 target at κ=8 and error=1e-2 is one example; for the phase-level route that meets the target, see `tools/expressiveness/t1_qsp_phases.py`).
 

@@ -224,7 +224,12 @@ def gate_adjacency(
                         if (target >> bit) & 1:
                             b.x(b["neighbor"][bit])
     return AdjacencyOracle(
-        annotate(b.finish(), "database_xor", implementation="gate_neighbor_table")
+        annotate(
+            b.finish(),
+            "database_xor",
+            implementation="gate_neighbor_table",
+            oracle_role="graph_adjacency",
+        )
     )
 
 
@@ -254,7 +259,12 @@ def qram_adjacency(
     )
     b.qram("table", fuse(b["vertex"], b["index"]), b["neighbor"])
     return AdjacencyOracle(
-        annotate(b.finish(), "database_xor", implementation="qram_neighbor_table")
+        annotate(
+            b.finish(),
+            "database_xor",
+            implementation="qram_neighbor_table",
+            oracle_role="graph_adjacency",
+        )
     )
 
 
@@ -306,7 +316,7 @@ def szegedy_walk(
     )
     _neighbor_reflection(b, adjacency, "adj", b["current"], b["peer"], b["index"])
     _neighbor_reflection(b, adjacency, "adj", b["peer"], b["current"], b["index"])
-    return b.finish()
+    return annotate(b.finish(), "unitary")
 
 
 def szegedy_setup(

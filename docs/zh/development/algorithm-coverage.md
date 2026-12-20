@@ -4,6 +4,10 @@
 
 本文档跟踪 oracq 相对开源生态的量子算法实现覆盖面，按"input model 自由度优先"的原则安排实现顺序。核心原则：算法与输入模型解耦，一个算法定义通过开放声明与分批绑定服务多种 input model（abstract / gate / qram 三层）。
 
+[科学计算输入](../manual/scientific-inputs.md)覆盖笛卡尔网格和稀疏图导数、带符号与复数场、线性演化、QHAM、Carleman、Fokker–Planck 密度演化和分段 QSVT。规划接口分别列出离散、加载和演化误差。混合测量入口与可选后端适配器只处理文档列出的门集。
+
+使用 [牛顿修正](../manual/algorithms/newton.md) 对稀疏非线性系统执行一步迭代。该方法在冻结的 QRAM 数据上构造差分雅可比矩阵查询与 CKS 线性求解，并提供实部测量。
+
 ## Input model 词汇表
 
 | 缩写 | Input model | 仓库实现位置 |

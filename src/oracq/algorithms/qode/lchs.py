@@ -55,6 +55,28 @@ class QuadraturePlan:
             raise ValidationError("Integration weights cannot all be zero")
 
     @classmethod
+    def stretched_exponential(
+        cls, cutoff: int, spacing: float, *, beta: float = 0.5
+    ) -> QuadraturePlan:
+        """Trapezoidal LCHS weights with kernel exp(-(1+ik)^beta)/(1-ik).
+
+        The constant enforces the residue normalization at k=-i. Truncation
+        and discretization remain separate from Hamiltonian synthesis.
+        """
+        import cmath
+
+        positive_integer(cutoff, "cutoff", minimum=0)
+        finite_real(spacing, "spacing", minimum=0, strict=True)
+        if not 0 < beta < 1:
+            raise ValidationError("beta must be strictly between zero and one")
+        nodes = tuple(j * spacing for j in range(-cutoff, cutoff + 1))
+        weights = tuple(
+            spacing * cmath.exp(2**beta - (1 + 1j * k) ** beta) / (math.tau * (1 - 1j * k))
+            for k in nodes
+        )
+        return cls(nodes, weights, "stretched_exponential")
+
+    @classmethod
     def cauchy(cls, cutoff: int = 2, spacing: float = 1.0) -> QuadraturePlan:
         """Construct a symmetric quadrature plan for the Cauchy kernel.
 

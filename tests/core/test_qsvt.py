@@ -38,6 +38,15 @@ def peval(coeffs, x):
 
 
 class PhaseSynthesisTests(unittest.TestCase):
+    def test_tolerance_includes_the_constant_response(self):
+        for tolerance in (0, -1, 1, float("nan")):
+            with self.assertRaisesRegex(ValidationError, "tolerance"):
+                qsp_phases((1.0,), tolerance=tolerance)
+        with self.assertRaisesRegex(ValidationError, "degree-zero"):
+            qsp_phases((1.0 - 1e-10,), tolerance=1e-12)
+        phases = qsp_phases((0.0,), imag=(1.0,))
+        self.assertAlmostEqual(qsp_response(0.5, phases), 1j)
+
     def test_roundtrip_chebyshev(self):
         for n in range(1, 7):
             phases = qsp_phases(chebyshev_t(n))
@@ -120,8 +129,14 @@ class PhaseSynthesizerTests(unittest.TestCase):
         for c in reversed(f):  # Horner at x = 1, matching the library's evaluation order
             v += c
         sat = math.sqrt(max(0.0, 1.0 - v * v))
-        h = (0.0, sat) if (len(f) - 1) % 2 else (0.0, 0.0, sat)
-        return qsp_phases(f, imag=h)
+        if (len(f) - 1) % 2:
+            return qsp_phases(f, imag=(0.0, sat))
+        for m in range(2, len(f), 2):
+            try:
+                return qsp_phases(f, imag=(0.0,) * m + (sat,))
+            except ValidationError:
+                continue
+        raise ValidationError("no even completion")
 
     def test_injected_synthesizer_realizes_chebyshev(self):
         for n in (3, 5):
@@ -219,13 +234,24 @@ class PhaseSynthesizerTests(unittest.TestCase):
 
 
 class TransformWitnessTests(unittest.TestCase):
+    def test_inverse_interval_endpoint_reserves_synthesis_error(self):
+        be = matrix_pauli_encoding([[0.5, 0.0], [0, 1]])
+        error = 0.75**5
+        inv = qsvt_matrix_inversion(be, 2.0, error=error)
+        attrs = dict(inv.operation.module.attributes)
+        self.assertLess(attrs["truncation_error"], error)
+        self.assertEqual(attrs["qsp_degree"], 11)
+        self.assertEqual(attrs["block_error"], error * 2)
+        with self.assertRaisesRegex(ValidationError, "synthesis limit"):
+            qsvt_matrix_inversion(be, 1e200)
+
     def test_matrix_inversion_block(self):
         matrix = [[0.6, -0.2], [-0.2, 0.6]]  # eigenvalues 0.4, 0.8: κ = 2
         be = matrix_pauli_encoding(matrix)
         inv = qsvt_matrix_inversion(be, 2.0, error=0.15)
         attrs = dict(inv.operation.module.attributes)
         self.assertEqual(attrs["algorithm"], "qsvt_matrix_inversion")
-        self.assertEqual(attrs["be_alpha"], 1.0)
+        self.assertAlmostEqual(attrs["be_alpha"] * attrs["inverse_scale"], 1.0)
         scale = attrs["inverse_scale"]
         inverse = [[1.875, 0.625], [0.625, 1.875]]
         for col in range(2):
@@ -241,10 +267,10 @@ class TransformWitnessTests(unittest.TestCase):
         flt = eigenstate_filter(be, 0.2, 8, center=0.1)
         attrs = dict(flt.operation.module.attributes)
         self.assertEqual(attrs["algorithm"], "eigenstate_filter")
-        self.assertLess(attrs["suppression"], 0.08)
-        # Shifted eigenvalues: (0.05−0.1)/0.6 ≈ −0.083 (passband) and (0.5−0.1)/0.6 ≈ 0.667 (stopband).
+        self.assertAlmostEqual(attrs["suppression"], 1 / math.cosh(16 * math.atanh(0.2 / 1.1)))
+        # The centered eigenvalue maps to zero, and the other maps to 9/11.
         state = simulate(flt.operation.program(), initial={"target": 0})
-        self.assertGreater(abs(state.amplitudes.get((0, 0), 0j)), 0.7)
+        self.assertAlmostEqual(abs(state.amplitudes.get((0, 0), 0j)), 1, delta=1e-5)
         state = simulate(flt.operation.program(), initial={"target": 1})
         self.assertLess(abs(state.amplitudes.get((1, 0), 0j)), 0.1)
 

@@ -6,9 +6,9 @@ aggregates compositionally, ``Repeat`` multiplies symbolic counts, and no
 exponential expansion happens. Rotation gates are classified by angle: integer
 multiples of π/4 fall into exact Clifford+T (T/SDG/S/Z counts), the rest are
 recorded as rotation atoms pending synthesis, with the T cost estimated by the
-Ross–Selinger style model ``synthesis_t_per_rotation`` (default
-``ceil(3*log2(1/eps))``). Global phase is not counted (consistent with strict
-export).
+Ross–Selinger leading term. The total rotation budget is split equally
+among all occurrences. Uncontrolled global phases follow the same
+two-phase, two-X implementation as strict export.
 
 Control costs align with the exporter line by line: zero-valued control bits
 are flipped once on each side of every emitted line group (primitive gate /
@@ -84,7 +84,7 @@ def _rz_exact_counts(k: int) -> Counter[str]:
 def _quarter_turns(angle: float) -> int | None:
     """Whether angle is an integer multiple of π/4; returns k mod 8 if so, otherwise None."""
     k = round(angle / (_PI / 4))
-    if abs(angle - k * _PI / 4) < 1e-12:
+    if angle == k * _PI / 4:
         return k % 8
     return None
 
@@ -150,7 +150,7 @@ def classify_u3(
 
     def close(a: float, b: float) -> bool:
         """Decide whether two floats are equal within tolerance."""
-        return abs(a - b) < 1e-12
+        return a == b
 
     if close(theta, _PI / 2) and close(phi, 0.0) and close(lam, _PI):
         return Counter({"h": 1}), []
@@ -370,24 +370,31 @@ class ResourceEstimate:
         Returns:
             int: T gate cost per rotation pending synthesis, i.e. ``ceil(3*log2(1/epsilon))``, at least 1.
         """
-        return max(1, math.ceil(3 * math.log2(1 / epsilon)))
+        if not math.isfinite(epsilon) or not 0 < epsilon < 1:
+            raise ValidationError("epsilon must lie strictly between zero and one")
+        return max(1, math.ceil(-3 * math.log2(epsilon)))
 
     def t_synthesis(self, epsilon: float = 1e-10) -> int:
-        """Total T cost of rotations pending synthesis: rotation count times ``synthesis_t_per_rotation(epsilon)``.
+        """Total T cost of rotations pending synthesis: allocate epsilon equally across occurrences.
 
         Args:
-            epsilon: synthesis precision of a single rotation.
+            epsilon: total synthesis error budget.
 
         Returns:
             int: estimated T gate cost of all rotations pending synthesis.
         """
-        return self.rotations.total * self.synthesis_t_per_rotation(epsilon)
+        if not math.isfinite(epsilon) or not 0 < epsilon < 1:
+            raise ValidationError("epsilon must lie strictly between zero and one")
+        count = self.rotations.total
+        return (
+            count * max(1, math.ceil(3 * (math.log2(count) - math.log2(epsilon)))) if count else 0
+        )
 
     def t_total(self, epsilon: float = 1e-10) -> int:
         """Sum of the exact T count and the T cost of rotations pending synthesis, i.e. ``t_exact + t_synthesis``.
 
         Args:
-            epsilon: synthesis precision of a single rotation.
+            epsilon: total synthesis error budget for all rotations.
 
         Returns:
             int: total T gate count: exact T/TDG counts plus the synthesis T cost.
@@ -554,7 +561,9 @@ def estimate_resources(program: Program, *, require_closed: bool = True) -> Reso
                 if node.op == "swap":
                     counts += mcx_counts(n_controls + 1)
                     counts += mcx_counts(n_controls + 1)
-            max_controls = max(max_controls, n_controls + 1)
+            # The strict pool is sized before SWAP is expanded into
+            # three controlled X gates. CNOT contributes its source bit.
+            max_controls = max(max_controls, n_controls + int(node.op == "xor"))
         elif node.op == "add_const":
             value = cast(int, node.value) % (1 << widths[0])
             for offset in range(widths[0]):
@@ -563,6 +572,7 @@ def estimate_resources(program: Program, *, require_closed: bool = True) -> Reso
                         counts += mcx_counts(n_controls + (i - offset))
                         max_controls = max(max_controls, n_controls + (i - offset))
                     counts += mcx_counts(n_controls)
+                    max_controls = max(max_controls, n_controls)
         elif node.op == "gphase":
             theta = cast(float, node.angle)
             if n_controls:
@@ -598,6 +608,8 @@ def estimate_resources(program: Program, *, require_closed: bool = True) -> Reso
                     total.atoms["x"] += 2 * n_zeros
                 total.add(primitive_cost(node, n_controls))
             elif isinstance(node, Load):
+                if n_zeros:
+                    total.atoms["x"] += 2 * n_zeros
                 total.queries[node.resource] += 1
             elif isinstance(node, Store):
                 total.writes[node.resource] += 1
@@ -643,7 +655,11 @@ def estimate_resources(program: Program, *, require_closed: bool = True) -> Reso
 
     total = module_cost(program.entry, 0, False)
     missing = tuple(item.name for item in unresolved(program))
-    known_qubits = sum(r.type.width for r in program.main.registers) + workspace[program.entry]
+    known_qubits = (
+        sum(r.type.width for r in program.main.registers)
+        + workspace[program.entry]
+        + max(0, max_controls - 1)
+    )
     return ResourceEstimate(
         qubits=None if missing else known_qubits,
         atoms=total.atoms,

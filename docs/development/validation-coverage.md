@@ -19,6 +19,24 @@ heuristic/optimization, C5 data access, C6 composition skeleton); stages
 structural validity, small-scale numerical witnesses, and bindability (plan
 general principles §1).
 
+For [scientific inputs](../manual/scientific-inputs.md), see
+`tests/core/test_scientific_contracts.py` for column, padding and binding
+witnesses, `test_scientific_solvers.py` for independent solution values
+and `test_precision_contracts.py` for exact constants and guard bits.
+`test_cleanup.py` exercises phase corrections, tail bounds and forward
+slot restrictions. Both `tests/integration/test_ode_instances_native.py`
+and `test_pde_instances_native.py` compare actual backend amplitudes.
+`tools/check_portable.py` requires the optional libraries.
+`tools/check_scientific_interop.py` exercises external checks only with a
+specified executable. Structural linking alone does not certify the
+generator's mathematical model.
+
+C6 / V1 [Newton correction](../manual/algorithms/newton.md) witnesses in
+`tests/core/test_newton.py` and `tests/integration/test_newton_native.py`
+cover status flags, tree updates, nonlinear differencing, hybrid coordinate
+tests and a nonsymmetric PySparQ solve. Multi-step convergence and
+finite-shot error remain open.
+
 ## Witness primitives (`tests/core/witness.py`)
 
 `tests/core/witness.py` provides four assertion primitives shared across

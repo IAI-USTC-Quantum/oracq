@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
@@ -31,6 +32,7 @@ from oracq.algorithms.input_model.oracles import (
     abstract_database,
     abstract_sparse_access,
     abstract_state_prep,
+    annotate,
     declare,
     diagonal_block_encoding,
     gate_database,
@@ -233,6 +235,11 @@ def _qfvm_case(name: str) -> Case:
     table = {i: (((i & 1) + ((i >> 3) & 1) + 2 * ((i >> 4) & 1)) % 4) | 4 for i in range(32)}
     physical = reversible_lookup(
         ins, outs, qram_database(5, 3) if name.endswith("qram") else gate_database(5, 3, table)
+    )
+    physical = annotate(
+        physical,
+        "reversible_function",
+        domain_contract="frozen Roe or tabulated-entry implementation",
     )
     bindings[inputs.physical_entry.module.name] = (
         Binding(physical, {"db__table": "physical_entries"}) if name.endswith("qram") else physical
@@ -573,7 +580,11 @@ def build_case(name: str) -> Case:
             "Multiply",
             {"left": Bits(2), "right": Bits(2), "output": Bits(4)},
             paradigm="reversible_function",
-            attributes={"fraction_bits": 1},
+            attributes={
+                "fraction_bits": 1,
+                "read_ports": json.dumps(["left", "right"]),
+                "write_ports": json.dumps(["output"]),
+            },
         )
         table = {i: (i & 3) * (i >> 2) for i in range(16)}
         impl = reversible_lookup({"left": 2, "right": 2}, {"output": 4}, gate_database(4, 4, table))
@@ -583,7 +594,7 @@ def build_case(name: str) -> Case:
         return Case(
             name,
             b.finish().program(),
-            {"Multiply": impl},
+            {"Multiply": annotate(impl, "reversible_function", fraction_bits=1)},
             {},
             ("reference-workloads 3; reversible arithmetic and fixed-point interpretation",),
         )

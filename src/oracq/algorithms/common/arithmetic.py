@@ -41,7 +41,13 @@ class FixedFormat:
 
     def __post_init__(self) -> None:
         """Validate the static constraints on the width and fraction combination."""
-        if type(self.width) is not int or self.width < 2 or not 0 <= self.fraction < self.width - int(self.signed):
+        if (
+            type(self.width) is not int
+            or type(self.fraction) is not int
+            or type(self.signed) is not bool
+            or self.width < 2
+            or not 0 <= self.fraction < self.width - int(self.signed)
+        ):
             raise ValidationError("Fixed-point format requires width≥2 and fraction bits that"
                                   " do not occupy the sign bit")
 

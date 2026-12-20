@@ -171,7 +171,7 @@ def cbmd_function(
     """
     parts = HermitianParts.from_operator(a)
     terms = [
-        (weight, hermitian_function(lcu([(node, parts.h), (1, parts.hermitian)])))
+        (weight, hermitian_function(lcu([(1, parts.h), (node, parts.hermitian)])))
         for node, weight in zip(nodes, residue_weights, strict=True)
     ]
     result = lcu(terms)

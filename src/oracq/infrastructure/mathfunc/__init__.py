@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from fractions import Fraction
 
 from oracq.algorithms.common.arithmetic import FixedFormat
 from oracq.infrastructure.mathfunc.frontend import Frontend, FunctionCompileError, Source
@@ -16,7 +17,7 @@ def compile_function(
     *,
     fmt: FixedFormat | None = None,
     inputs: Mapping[str, Index | type | str] | None = None,
-    constants: Mapping[str, bool | int | float | complex] | None = None,
+    constants: Mapping[str, bool | int | float | complex | Fraction] | None = None,
     helpers: Mapping[str, Callable[..., object]] | None = None,
     output_names: Sequence[str] | None = None,
     config: MathConfig | None = None,

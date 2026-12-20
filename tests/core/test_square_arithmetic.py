@@ -73,6 +73,6 @@ class SquareArithmeticTests(unittest.TestCase):
             atoms = Counter(line.split()[0].lower() for line in artifact.text.splitlines()
                             if line.split()[0] in {"TOFFOLI", "CZ", "H", "X", "Y", "Z", "S", "SDG", "T", "TDG"})
             self.assertEqual(atoms, ledger.atoms)
-            self.assertEqual(int(artifact.text.splitlines()[0].split()[1]), ledger.qubits+ledger.mcx_ancilla)
+            self.assertEqual(int(artifact.text.splitlines()[0].split()[1]), ledger.qubits)
             self.assertLess(ledger.toffoli, old.toffoli)
             self.assertLess(ledger.qubits, old.qubits)

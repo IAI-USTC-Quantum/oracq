@@ -40,6 +40,15 @@ application = b.finish().program()
 
 Inputs stay unchanged and the result is XORed into the target register — that is the public contract of this feature. It computes a finite-word-length implementation F_tilde of the function; it never claims that a finite circuit exactly represents an arbitrary continuous mathematical function.
 
+`MathConfig(guard_bits=g)` adds $g$ fractional bits to intermediate
+real components, including both components of complex values. The public
+word width is unchanged. Arithmetic status survives truncation and a zeroth
+power still reports failures incurred while evaluating its base. A
+compatible external checker can verify the fixed-point XOR action on a
+small grid. Real and imaginary coordinates count separately toward the
+input-bit limit. Exact rational accuracy claims for square roots require
+the selected ideal roots to be rational. See the [MIR reference](../reference/math-ir.md).
+
 ## The implemented mathematical scope
 
 - Real numbers: the four arithmetic operations, negation, absolute value, comparisons, conditional selection, integer constant powers, and general powers; reuses the existing restoring division and digit-by-digit square-root circuits.

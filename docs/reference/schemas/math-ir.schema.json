@@ -115,6 +115,76 @@
             ]
           }
         }
+      },
+      "if": {
+        "properties": {
+          "op": {
+            "const": "const"
+          }
+        }
+      },
+      "then": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "const": "bool"
+              },
+              "data": {
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "complex"
+              },
+              "data": {
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "real"
+              },
+              "data": {
+                "oneOf": [
+                  {
+                    "minItems": 1,
+                    "maxItems": 1,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  {
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     },
     "function": {

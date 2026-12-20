@@ -86,8 +86,8 @@ class WideInterfaceTests(unittest.TestCase):
     def test_block_encoding_signal_merge_beyond_one_machine_word(self):
         # Lightweight stand-in for the large-plate norm probe: merging LCU and
         # product signals past 64 bits must build, validate, and serialize.
-        wide = reduce(product, [zero(2)] * 32)
-        merged = linear_combination(0.5, wide, 0.5j, reduce(product, [zero(2)] * 32))
+        wide = reduce(product, [zero(2)] * 64)
+        merged = linear_combination(0.5, wide, 0.5j, wide)
         program = merged.operation.program()
         signal = next(r for r in program.main.registers if r.name == "signal")
         self.assertEqual(signal.type.width, 65)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import cmath
+import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -15,6 +16,7 @@ from oracq.algorithms.input_model.contracts import (
     positive_integer,
     require_instance,
     validate_signature,
+    with_view_role,
 )
 from oracq.algorithms.input_model.operators import BlockEncoding, _name
 from oracq.infrastructure.builder import Builder, Operation
@@ -107,8 +109,8 @@ def annotate(
 
     Sets ``implementation_status`` to ``constructed`` and writes ``oracle_paradigm``;
     adjoint/controlled capabilities explicitly restricted to ``False`` cannot be
-    re-granted through annotation. When the paradigm is ``state_prep_isometry``,
-    the ``zero_input`` and ``clean_work`` promises are added by default.
+    re-granted through annotation. A state preparation needs explicit
+    ``zero_input`` and ``clean_work`` promises wherever those are required.
 
     Args:
         operation: The generated ``Operation``.
@@ -126,9 +128,15 @@ def annotate(
 
     validate_name(paradigm)
     attrs = dict(operation.module.attributes)
-    for cap in ("supports_adjoint", "supports_controlled"):
+    for cap in ("supports_adjoint", "supports_controlled", "zero_input", "clean_work"):
         if attrs.get(cap) is False and attributes.get(cap) is True:
-            fail("INPUT_CAPABILITY", "annotate." + cap, False, True, "annotation cannot grant a capability that was already restricted")
+            fail(
+                "INPUT_CAPABILITY",
+                "annotate." + cap,
+                False,
+                True,
+                "annotation cannot grant a capability that was already restricted",
+            )
     attrs.update(
         oracle_paradigm=paradigm,
         implementation_status="constructed",
@@ -137,9 +145,6 @@ def annotate(
     # An annotation never grants transformation capabilities that were already restricted.
     attrs.setdefault("supports_adjoint", True)
     attrs.setdefault("supports_controlled", True)
-    if paradigm == "state_prep_isometry":
-        attrs.setdefault("zero_input", True)
-        attrs.setdefault("clean_work", True)
     return Operation(
         replace(operation.module, attributes=tuple(sorted(attrs.items()))), operation.dependencies
     )
@@ -204,6 +209,7 @@ class XorDatabase(OracleView):
     def __post_init__(self) -> None:
         """Validate that the wrapped operation has exactly the two bits registers ``address`` and ``data``."""
         validate_signature(self.operation, ("address", "data"), "XorDatabase")
+        object.__setattr__(self, "operation", with_view_role(self.operation, self.oracle_kind))
         regs = {r.name: r.type for r in self.operation.module.registers}
         if set(regs) != {"address", "data"} or any(r.kind != "bits" for r in regs.values()):
             raise ValidationError("XOR database requires an address/data bits interface")
@@ -246,6 +252,7 @@ class StatePreparation(OracleView):
     def __post_init__(self) -> None:
         """Validate that the wrapped operation has exactly the two bits registers ``target`` and ``work``."""
         validate_signature(self.operation, ("target", "work"), "StatePreparation")
+        object.__setattr__(self, "operation", with_view_role(self.operation, self.oracle_kind))
         regs = {r.name: r.type for r in self.operation.module.registers}
         if set(regs) != {"target", "work"} or any(r.kind != "bits" for r in regs.values()):
             raise ValidationError("StatePreparation requires a target/work bits interface")
@@ -271,6 +278,23 @@ class StatePreparation(OracleView):
             StatePreparation: The preparation view wrapping the operation in the zero-input role.
         """
         require_instance(operation, Operation, "StatePreparation.from_unitary")
+        from oracq.infrastructure.linking import uses_store
+
+        attrs = dict(operation.module.attributes)
+        if (
+            attrs.get("zero_input") is False
+            or attrs.get("clean_work") is False
+            or attrs.get("work_mode") in {"purification_env", "postselect_zero"}
+            or attrs.get("oracle_paradigm") == "purification_access"
+            or (
+                attrs.get("density_model") == "purification_access"
+                and any(r.name == "environment" for r in operation.module.registers)
+            )
+            or uses_store(operation.program())
+        ):
+            raise ValidationError(
+                "cannot promote a dirty workspace, environment or Store to clean preparation"
+            )
         if target is None:
             if work is not None:
                 raise ValidationError("target must also be specified when work is given")
@@ -452,13 +476,17 @@ class SparseAccess(OracleView):
             or location["column"] != Bits(self.width)
             or location["index"] != Bits(self.width)
         ):
-            raise ValidationError("SparseAccess requires an in-place column/index/work position interface")
+            raise ValidationError(
+                "SparseAccess requires an in-place column/index/work position interface"
+            )
         if entry != {
             "row": Bits(self.width),
             "column": Bits(self.width),
             "data": Bits(self.value_width),
         }:
-            raise ValidationError("SparseAccess requires an entry XOR interface for any row and column")
+            raise ValidationError(
+                "SparseAccess requires an entry XOR interface for any row and column"
+            )
 
 
 def abstract_database(name: str, address_width: int, data_width: int) -> XorDatabase:
@@ -606,7 +634,7 @@ def gate_database(
     Raises:
         ValidationError: A table entry is not an integer, or an address or word exceeds its bit-width range.
     """
-    items = tuple(sorted(table.items())) if isinstance(table, dict) else tuple(enumerate(table))
+    items = tuple(sorted(table.items())) if isinstance(table, Mapping) else tuple(enumerate(table))
     b = Builder(
         name or _name("xor_table", address_width, data_width, items),
         {"address": Bits(address_width), "data": Bits(data_width)},
@@ -672,7 +700,9 @@ def basis_state(width: int, value: int = 0, *, work_width: int = 0) -> StatePrep
     for bit in range(width):
         if (value >> bit) & 1:
             b.x(b["target"][bit])
-    return StatePreparation(annotate(b.finish(), "state_prep_isometry", zero_input=True))
+    return StatePreparation(
+        annotate(b.finish(), "state_prep_isometry", clean_work=True, zero_input=True)
+    )
 
 
 def uniform_state(width: int, *, work_width: int = 0) -> StatePreparation:
@@ -689,7 +719,9 @@ def uniform_state(width: int, *, work_width: int = 0) -> StatePreparation:
         _name("uniform", width, work_width), {"target": Bits(width), "work": Bits(work_width)}
     )
     b.h(b["target"])
-    return StatePreparation(annotate(b.finish(), "state_prep_isometry", zero_input=True))
+    return StatePreparation(
+        annotate(b.finish(), "state_prep_isometry", clean_work=True, zero_input=True)
+    )
 
 
 def _state_angles(
@@ -759,6 +791,7 @@ def gate_state_prep(
         annotate(
             b.finish(),
             "state_prep_isometry",
+            clean_work=True,
             zero_input=True,
             implementation="multiplexed_rotations",
         )
@@ -817,6 +850,34 @@ def qram_state_prep(width: int, angle_width: int = 8) -> StatePreparation:
     )
 
 
+def signed_qram_tree(
+    width: int,
+    angle_width: int,
+    *,
+    dilation: bool = False,
+    algorithm: str = "signed_qram_tree",
+    name: str | None = None,
+) -> StatePreparation:
+    """Attach a signed phase bank to a QRAM tree, optionally padding a high dilation bit."""
+    prep = qram_state_prep(width, angle_width)
+    sign = qram_database(width, 1)
+    b = Builder(
+        name or _name(algorithm, width, angle_width, dilation),
+        {"target": Bits(width + int(dilation)), "work": Bits(prep.work_width + 1)},
+        resources_for(("prep", prep.operation), ("sign", sign.operation)),
+        attributes={"algorithm": algorithm, "correctness": "pending"},
+    )
+    target = b["target"][:width]
+    invoke(b, prep.operation, "prep", target=target, work=b["work"][: prep.work_width])
+    flag = b["work"][prep.work_width]
+    invoke(b, sign.operation, "sign", address=target, data=flag)
+    b.z(flag)
+    invoke(b, sign.operation, "sign", address=target, data=flag)
+    return StatePreparation(
+        annotate(b.finish(), "state_prep_isometry", zero_input=True, clean_work=True)
+    )
+
+
 def qram_state_angles(amplitudes: Iterable[complex], angle_width: int = 8) -> dict[int, int]:
     """Generate the QRAM rotation-tree angle table from an amplitude vector.
 
@@ -836,7 +897,9 @@ def qram_state_angles(amplitudes: Iterable[complex], angle_width: int = 8) -> di
     """
     values, _, nodes = _state_angles(amplitudes)
     if any(v.imag or v.real < 0 for v in values):
-        raise ValidationError("the current QRAM angle-table implementation accepts only nonnegative real amplitudes")
+        raise ValidationError(
+            "the current QRAM angle-table implementation accepts only nonnegative real amplitudes"
+        )
     scale = (1 << angle_width) / (2 * math.pi)
     return {
         ((1 << depth) - 1 + prefix): round(angle * scale) % (1 << angle_width)
@@ -884,6 +947,7 @@ def sparse_location_gate(
     width: int,
     permutations: Iterable[Iterable[int]],
     *,
+    sparsity: int | None = None,
     work_width: int | None = None,
     name: str | None = None,
 ) -> Operation:
@@ -913,7 +977,9 @@ def sparse_location_gate(
     if len(permutations) != dimension or any(
         sorted(row) != list(range(dimension)) for row in permutations
     ):
-        raise ValidationError("the CKS in-place position implementation requires a full permutation extension for every column")
+        raise ValidationError(
+            "the CKS in-place position implementation requires a full permutation extension for every column"
+        )
     b = Builder(
         name or _name("sparse_position", width, permutations, work_width),
         {"column": Bits(width), "index": Bits(width), "work": Bits(work_width)},
@@ -932,10 +998,15 @@ def sparse_location_gate(
                     current = cast("tuple[int, ...]", permutation)[current]
                 for second in cycle[1:]:
                     _transposition(b, b["index"], first, second)
-    return annotate(b.finish(), "sparse_location_inplace", full_permutation_extension=True)
+    count = (1 << width) if sparsity is None else sparsity
+    if type(count) is not int or not 1 <= count <= 1 << width:
+        raise ValidationError("invalid location sparsity")
+    return annotate(
+        b.finish(), "sparse_location_inplace", full_permutation_extension=True, sparsity=count
+    )
 
 
-def sparse_location_qram(width: int) -> Operation:
+def sparse_location_qram(width: int, *, sparsity: int | None = None) -> Operation:
     """Implement the CKS in-place position query with a forward and an inverse QRAM table.
 
     Done in three steps: ``work ^= forward[column, index]``,
@@ -958,7 +1029,12 @@ def sparse_location_qram(width: int) -> Operation:
     b.qram("forward", fuse(b["column"], b["index"]), b["work"])
     b.swap(b["index"], b["work"])
     b.qram("inverse", fuse(b["column"], b["index"]), b["work"])
-    return annotate(b.finish(), "sparse_location_inplace", full_permutation_extension=True)
+    count = (1 << width) if sparsity is None else sparsity
+    if type(count) is not int or not 1 <= count <= 1 << width:
+        raise ValidationError("invalid location sparsity")
+    return annotate(
+        b.finish(), "sparse_location_inplace", full_permutation_extension=True, sparsity=count
+    )
 
 
 def sparse_entry(database: XorDatabase, width: int) -> Operation:
@@ -1053,13 +1129,14 @@ def banked_database(
         "address": Bits(address_width),
         **{f"data{i}": Bits(w) for i, w in enumerate(chunks)},
     }
+    attrs: dict[str, str | int] = {
+        "logical_data_width": data_width,
+        "word_order": "little_endian_banks",
+        "read_ports": json.dumps(["address"]),
+        "write_ports": json.dumps([f"data{i}" for i in range(len(chunks))]),
+    }
     if abstract:
-        return declare(
-            name,
-            registers,
-            paradigm="database_xor",
-            attributes={"logical_data_width": data_width, "word_order": "little_endian_banks"},
-        )
+        return declare(name, registers, paradigm="database_xor", attributes=attrs)
     b = Builder(
         _name("banked_qram", address_width, data_width),
         registers,
@@ -1067,6 +1144,4 @@ def banked_database(
     )
     for i, _ in enumerate(chunks):
         b.qram(f"bank{i}", b["address"], b[f"data{i}"])
-    return annotate(
-        b.finish(), "database_xor", logical_data_width=data_width, word_order="little_endian_banks"
-    )
+    return annotate(b.finish(), "database_xor", **attrs)

@@ -6,13 +6,13 @@
 
 ## 概述
 
-给定厄米矩阵 $A$ 的块编码（block encoding），构造近似 $A^{-1}$ 的块编码。实现依据 Gilyén 等人的量子奇异值变换框架（Gilyén et al. 2019, [arXiv:1806.01838](https://arxiv.org/abs/1806.01838)）：对奇异值 $x$ 施加多项式变换，目标多项式取奇扩展求逆多项式
+给定可逆方阵 $A$ 的块编码（block encoding），构造近似 $A^{-1}$ 的块编码。实现依据 Gilyén 等人的量子奇异值变换框架（Gilyén et al. 2019, [arXiv:1806.01838](https://arxiv.org/abs/1806.01838)）：对奇异值 $x$ 施加多项式变换，目标多项式取奇扩展求逆多项式
 
 $$
 J_b(x) = \frac{1-(1-x^2)^b}{x}, \qquad f(x) = c \cdot J_b(x),
 $$
 
-其中奇次幂系数 $(-1)^m \binom{b}{m+1}$ 解析给出，缩放常数 $c$ 使 $\lVert f \rVert_\infty \le 1/3$。在 $|x| \ge 1/\kappa$ 上，$f(x)$ 以不超过 `error` 的相对误差逼近 $c/x$；截断参数 $b$ 由条件数 $\kappa$ 与 `error` 决定，多项式度数 $d = 2b - 1$。
+其中奇次幂系数 $(-1)^m \binom{b}{m+1}$ 解析给出，缩放常数 $c$ 在采样网格上使 $\lVert f \rVert_\infty \le 1/3$。在 $|x| \ge 1/\kappa$ 上，$f(x)$ 以不超过 `error` 的相对误差逼近 $c/x$；截断参数 $b$ 由归一化逆范数上界 $\kappa$ 与 `error` 决定，多项式度数 $d = 2b - 1$。
 
 ## 接口与输入模型
 
@@ -23,7 +23,7 @@ qsvt_matrix_inversion(a, kappa, *, error=0.05)
 API 入口：{obj}`qsvt_matrix_inversion <oracq.algorithms.common.qsvt.qsvt_matrix_inversion>`
 
 - `a`：{obj}`BlockEncoding <oracq.algorithms.input_model.operators.BlockEncoding>`，被求逆矩阵的块编码（input model 为 BE）。
-- `kappa`：条件数 $\kappa$，必须是不小于 1 的有限数。
+- `kappa` 为有限的 $\kappa\ge 1$，需要满足 $\sigma_{\min}(A/\alpha)\ge 1/\kappa$。
 - `error`：相对近似误差，必须在 $(0, 1)$ 内。
 
 返回 `BlockEncoding`，其零信号块约为 `inverse_scale · A⁻¹`。模块属性：
@@ -31,16 +31,26 @@ API 入口：{obj}`qsvt_matrix_inversion <oracq.algorithms.common.qsvt.qsvt_matr
 | 属性 | 含义 |
 |---|---|
 | `algorithm` | `"qsvt_matrix_inversion"` |
-| `be_alpha` | 输出 BE 的归一化（本算法为 1.0） |
+| `be_alpha` | $1/(c\alpha)$，即 `inverse_scale` 的倒数 |
 | `kappa` / `error` | 调用参数回显 |
 | `qsp_degree` | 合成的多项式度数 $d = 2b - 1$ |
 | `inverse_scale` | 输出缩放 $c \cdot \alpha$（$\alpha$ 为输入 BE 归一化） |
 
 ## 实现要点
 
-度数由 $\kappa$ 与 `error` 闭式推出：$b = \max\!\bigl(1,\ \lceil \log(1/\varepsilon) / -\log(1 - 1/\kappa^2) \rceil\bigr)$，$\kappa = 1$ 时 $b = 1$；所需度数超过合成上限 40 且未提供替换合成器时抛出 {obj}`ValidationError <oracq.infrastructure.ir.ValidationError>`，调用方需放宽 `error` 或经 `synthesizer` 参数接入外部合成器（如 `qsp_pyqsp.PyqspSynthesizer`）。注意越过度数守卫不等于越过表示极限：系数级管线在度数约 40 以上失真（见 [QSP 相位合成](qsp-phase-synthesis.md) 的数值边界），高度数目标应在 Chebyshev 基下构造。
+对 $\kappa>1$，取保证截断误差不超过 $0.999\varepsilon$ 的最小正整数
+$b=\lceil\log(0.999\varepsilon)/\log(1-1/\kappa^2)\rceil$。
+当 $\kappa=1$ 时取 $b=1$。剩下的裕量用于相位合成。
+`truncation_error` 记录多项式截断界，`phase_tolerance` 记录合成容差。
+自检直接对照倒数函数，在包含端点的网格上检查相对误差。
+在给定的奇异值假设下，`block_error` 声明的绝对误差界为 $\varepsilon\kappa/\alpha$。
 
-目标多项式 $f$ 端点未饱和（$|f(\pm 1)| < 1$），必须借助非零虚部补全 $h$ 才能合成相位（见模块 docstring 的可实现条件）。合成后用 $(U_\Phi + U_{-\Phi})/2$ 的 LCU 组合提取实部——$-Φ$ 恰好实现共轭多项式 $\bar{P}$——所得块编码即 $f(A/\alpha)$。相位合成采用补多项式求根加逐层剥离（layer stripping），每次合成后经 {obj}`qsp_response <oracq.algorithms.common.qsvt.qsp_response>` 往返自检，病态输入直接拒绝。
+默认合成器的度数上限为 40。调用方可通过 `synthesizer` 使用
+`qsp_pyqsp.PyqspSynthesizer`。高阶单项式系数会丢失精度，数值自检失败时抛出
+{obj}`ValidationError <oracq.infrastructure.ir.ValidationError>`。
+高阶目标可在 Chebyshev 基下构造，详见 [QSP 相位合成](qsp-phase-synthesis.md)。
+
+两条相位序列提取奇多项式的实部。对 $A=U\Sigma V^\dagger$，这一步产生 $U f(\Sigma/\alpha)V^\dagger$。随后取伴随交换左右奇异向量基，投影块近似 $c\alpha A^{-1}$。$\kappa$ 须覆盖 $\alpha/\sigma_{\min}$。`make_qsvt_qlss` 采用相同约定。
 
 适用边界：输入必须是块编码而非稀疏 oracle 或 QRAM；矩阵未先块编码时需先经 `block_encoding.py` / `sparse.py` / `lowrank.py` 等适配。默认路线的合成度数受 40 上限约束，$\kappa$ 大且 `error` 小的组合会在生成期报错而非静默降级；接入替换合成器后系数级表示极限仍在，超限输入由往返守卫显式拒绝（κ=8、error=1e-2 的 585 次目标即为一例，相位级达标路线见 `tools/expressiveness/t1_qsp_phases.py`）。
 

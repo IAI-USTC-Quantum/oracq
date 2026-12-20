@@ -25,14 +25,21 @@ Algorithms API
    input_model/contracts
    input_model/data_loading
    input_model/density
+   input_model/discretization
+   input_model/fields
+   input_model/geometry
+   input_model/graph_mesh
    input_model/graph_walks
    input_model/initial
    input_model/interfaces
+   input_model/linearization
    input_model/lowrank
+   input_model/manifest
    input_model/ode
    input_model/operators
    input_model/oracles
    input_model/pde
+   input_model/polynomial
    input_model/qdata
    input_model/qham
    input_model/sparse
@@ -55,6 +62,7 @@ Algorithms API
    qode/legacy
    qode/ode
    qode/ode_models
+   qode/planning
    qode/schrodingerization
    qode/sde
    qode/solver

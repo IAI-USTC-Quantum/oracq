@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import lru_cache
 from typing import cast
 
@@ -45,6 +46,7 @@ class MathConfig:
         degree: Chebyshev polynomial degree, in the range 1..32.
         intervals: Each entry is (function name, lower bound, upper bound), overriding the approximation interval of the named math kernel;
             kernels not listed use the default interval from BOUNDS.
+        guard_bits: Extra fractional bits in intermediate words. Outputs truncate toward zero.
         checkpoint_size: Maximum number of MIR operations in one clean region;
             0 retains all intermediates for reference comparisons.
 
@@ -55,11 +57,14 @@ class MathConfig:
     degree: int = 6
     intervals: tuple[tuple[str, float, float], ...] = ()
     checkpoint_size: int = 16
+    guard_bits: int = 0
 
     def __post_init__(self) -> None:
         """Validate the polynomial degree range and the approximation interval override table."""
         if type(self.degree) is not int or not 1 <= self.degree <= 32:
             raise ValidationError("math kernel polynomial degree must be between 1 and 32")
+        if type(self.guard_bits) is not int or not 0 <= self.guard_bits <= 32:
+            raise ValidationError("guard_bits must be between zero and 32")
         if type(self.checkpoint_size) is not int or not 0 <= self.checkpoint_size <= 1024:
             raise ValidationError("math checkpoint_size must be between 0 and 1024")
         seen: set[str] = set()
@@ -159,7 +164,7 @@ class NumericEmitter:
         self.fmt: FixedFormat = fmt
         self.config: MathConfig = config
         self.counter: int = 0
-        self.constants: dict[tuple[str, bool | int | float | complex], Numeric] = {}
+        self.constants: dict[tuple[str, bool | int | float | complex | Fraction], Numeric] = {}
         self.zero_status: Ref = self.local(2)
         self.alias_buffers: dict[int, list[Ref]] = {}
         self.status_merges: dict[frozenset[Ref], Ref] = {}
@@ -260,7 +265,9 @@ class NumericEmitter:
         self.status_merges[key] = result
         return result
 
-    def constant(self, value: bool | int | float | complex, kind: str | None = None) -> Numeric:
+    def constant(
+        self, value: bool | int | float | complex | Fraction, kind: str | None = None
+    ) -> Numeric:
         """Freeze a generation-time value into a circuit constant and cache it.
 
         Complex values are split into two real constants with merged status; a
@@ -294,8 +301,13 @@ class NumericEmitter:
             )
             ref = self.literal_word(raw, width)
             status = self.zero_status
-            limit = 2 ** (self.fmt.width - self.fmt.fraction - 1)
-            if kind == "real" and not -limit <= value < limit:
+            limit = 2 ** (self.fmt.width - self.fmt.fraction - int(self.fmt.signed))
+            if (
+                kind == "real"
+                and not (-limit if self.fmt.signed else 0)
+                <= cast("float | int | Fraction", value)
+                < limit
+            ):
                 status = self.local(2)
                 self.b.x(status[1])
             result = Numeric(kind, (ref,), status)
@@ -593,6 +605,8 @@ class NumericEmitter:
         if abs(exponent) > 128:
             raise ValidationError("integer power exceeds the generation limit of 128")
         result = self.constant(1, "complex" if value.kind == "complex" else "real")
+        if exponent == 0:
+            return Numeric(result.kind, result.parts, self.flags(value.status, result.status))
         factor = value
         n = abs(exponent)
         while n:

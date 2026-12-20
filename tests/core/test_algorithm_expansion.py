@@ -6,7 +6,7 @@ import math
 import unittest
 from random import Random
 
-from oracq import Bits, Builder, ValidationError, simulate
+from oracq import Bits, Builder, UnitaryView, ValidationError, simulate
 from oracq.algorithms.basics.number_theory import (
     factors_from_phase,
     modular_multiply,
@@ -125,7 +125,9 @@ class AlgorithmExpansionTests(unittest.TestCase):
         unitary = b.finish()
         for component, expected in (("real", math.cos(0.6)), ("imag", math.sin(0.6))):
             state = simulate(
-                hadamard_test(unitary, basis_state(1, 1), component=component).program()
+                hadamard_test(
+                    UnitaryView(unitary), basis_state(1, 1), component=component
+                ).program()
             )
             p = distribution(state, 2)
             self.assertAlmostEqual(p.get(0, 0) - p.get(1, 0), expected, places=10)
@@ -151,7 +153,7 @@ class AlgorithmExpansionTests(unittest.TestCase):
         b = Builder("PlusI", {"target": Bits(1)})
         b.h(b["target"])
         b.gate("phase", b["target"], math.pi / 2)
-        coefficient, operation = vqe_measurements(b.finish(), ((2, "Y"),))[0]
+        coefficient, operation = vqe_measurements(UnitaryView(b.finish()), ((2, "Y"),))[0]
         self.assertEqual(coefficient, 2)
         self.assertAlmostEqual(distribution(simulate(operation.program()), 0).get(0, 0), 1)
 

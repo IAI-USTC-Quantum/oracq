@@ -34,6 +34,7 @@ Documentation = "https://iai-ustc-quantum.github.io/oracq/"
 dev = ["pytest>=8", "ruff>=0.9", "jsonschema>=4.23", "mypy>=1.14", "types-PyYAML>=6"]
 docs = ["sphinx>=8,<10", "myst-parser>=4,<6", "furo>=2024.8.6", "sphinxcontrib-mermaid>=1,<3"]
 pyqsp = ["pyqsp>=0.2", "numpy>=1.26,<2.3"]  # numpy>=2.3 stubs need Python 3.12+ mypy syntax
+portable = ["qrisp>=0.9.10,<0.10", "qualtran>=0.7,<0.8", "openqasm3[parser]>=1,<2"]
 [project.scripts]
 oracq = "oracq.__main__:main"
 
@@ -62,5 +63,5 @@ files = ["src", "examples"]
 [[tool.mypy.overrides]]
 # numpy and pyqsp are optional (extra ``pyqsp``) and absent from the CI env;
 # ignore_missing_imports is inert when a package is actually installed.
-module = ["pysparq", "pysparq.*", "uniqc.*", "pyqsp", "pyqsp.*", "numpy", "numpy.*"]
+module = ["qrisp", "qualtran", "qualtran.*", "pysparq", "pysparq.*", "uniqc.*", "pyqsp", "pyqsp.*", "numpy", "numpy.*"]
 ignore_missing_imports = true

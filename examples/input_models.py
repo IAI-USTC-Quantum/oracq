@@ -358,6 +358,7 @@ def main() -> None:
         scale(-0.1, laplacian),
         abstract_state_prep("GridInitial", 2, 10),
         label="ring_heat",
+        dissipative=True,
     )
     ring = [
         [2 if row == col else (-1 if (row - col) % 4 in (1, 3) else 0) for col in range(4)]
@@ -372,7 +373,7 @@ def main() -> None:
     entries = [fmt.encode(ring[row][col]) for col in range(4) for row in range(4)]
     grid_bindings = {
         "RingStencil_position": Binding(
-            sparse_location_qram(2),
+            sparse_location_qram(2, sparsity=3),
             {"forward": "positions", "inverse": "inverse_positions"},
         ),
         "RingStencil_entry": Binding(

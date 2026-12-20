@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from oracq.algorithms.common.arithmetic import FixedFormat
+from oracq.algorithms.input_model.geometry import CartesianGridND
 from oracq.algorithms.input_model.operators import BlockEncoding, _name
 from oracq.algorithms.input_model.oracles import (
     SparseAccess,
@@ -17,12 +18,11 @@ from oracq.algorithms.input_model.oracles import (
     annotate,
     invoke,
     qram_database,
-    qram_state_prep,
     resources_for,
 )
 from oracq.algorithms.input_model.sparse import compare_words, value_transposition
 from oracq.algorithms.qlss.qlss import LinearSystem, QLSSProtocol, SolveResult, SpectralPromise
-from oracq.applications.flow_data import RoeFlowData
+from oracq.applications.flow_data import RoeFlowData, roe_grid_step
 from oracq.applications.roe import ArithmeticBuilder, Word, roe_face
 from oracq.infrastructure.builder import Builder, Operation
 from oracq.infrastructure.ir import Adjoint, Bits, Program, Ref, ValidationError, fuse
@@ -61,6 +61,23 @@ class RoeQfvmInputs:
     theta: XorDatabase
     rhs: StatePreparation
     residual: XorDatabase
+    grid: CartesianGridND | None = None
+
+    def step(self, dx: float | None = None) -> float:
+        """Return the common physical spacing used by both data access paths."""
+        return roe_grid_step(self.grid, 1 << self.cell_width, dx)
+
+    def check_flow(self, flow: RoeFlowData) -> None:
+        """Reject snapshots for a different physical grid or numerical layout."""
+        if (
+            flow.n != (1 << self.cell_width)
+            or flow.fmt != self.fmt
+            or flow.angle_width != self.angle_width
+        ):
+            raise ValidationError(
+                "The QFVM flow field and the oracle disagree on cell count, fixed-point format or angle format"
+            )
+        self.step(flow.dx)
 
     @property
     def width(self) -> int:
@@ -75,7 +92,8 @@ class RoeQfvmInputs:
 
 def roe_qfvm_inputs(
     *,
-    cell_width: int = 2,
+    cell_width: int | None = None,
+    grid: CartesianGridND | None = None,
     fmt: FixedFormat | None = None,
     angle_width: int = 8,
     prefix: str = "RoeQfvm",
@@ -86,7 +104,8 @@ def roe_qfvm_inputs(
     binding time (``bind_qfvm``) and execution time (``qfvm_memories``).
 
     Args:
-        cell_width: Bit width of cell indices, in the range 2..25.
+        cell_width: Cell index width in 2..25. Defaults to two without a grid.
+        grid: Periodic one-dimensional mesh of at least four power-of-two cells.
         fmt: Fixed-point format of conserved variables; defaults to ``FixedFormat(6, 2)``.
         angle_width: Bit width of rotation angle words, a positive integer.
         prefix: Prefix of the module names of the abstract slots.
@@ -100,8 +119,18 @@ def roe_qfvm_inputs(
         ValidationError: cell_width or angle_width out of range.
     """
     fmt = fmt or FixedFormat(6, 2)
-    if not 2 <= cell_width <= 25 or type(angle_width) is not int or angle_width < 1:
+    if grid is not None and not isinstance(grid, CartesianGridND):
+        raise ValidationError("expected a Cartesian grid for Roe inputs")
+    if cell_width is None:
+        cell_width = grid.spatial_width if grid is not None else 2
+    if (
+        type(cell_width) is not int
+        or not 2 <= cell_width <= 25
+        or type(angle_width) is not int
+        or angle_width < 1
+    ):
         raise ValidationError("QFVM requires at least four cells and a positive angle word length")
+    roe_grid_step(grid, 1 << cell_width, None)
     width = cell_width + 3
     geometry_width = width + 4 + cell_width + 7
     return RoeQfvmInputs(
@@ -115,6 +144,7 @@ def roe_qfvm_inputs(
         abstract_database(prefix + "Theta", fmt.width, angle_width),
         abstract_state_prep(prefix + "Rhs", width, cell_width + 2 + angle_width + 1),
         abstract_database(prefix + "RhsValues", cell_width + 2, fmt.width),
+        grid,
     )
 
 
@@ -193,7 +223,7 @@ def roe_entry(
     gamma: float = 1.4,
     entropy_delta: float = 0.125,
     mass: float = 1.0,
-    dx: float = 1.0,
+    dx: float | None = None,
 ) -> Operation:
     """Build the reversible arithmetic circuit for a single Roe matrix element (without sparse addressing).
 
@@ -218,6 +248,7 @@ def roe_entry(
         division by zero).
     """
     cw, fmt = inputs.cell_width, inputs.fmt
+    dx = inputs.step(dx)
     fields = (
         ("rho", inputs.rho.operation),
         ("momentum", inputs.momentum.operation),
@@ -244,19 +275,31 @@ def roe_entry(
         },
     )
     g = ArithmeticBuilder(b, fmt)
-    addresses: list[Ref] = []
     words: list[list[Ref]] = []
     for offset in (-1, 0, 1):
         addr = g.local(cw)
         b.xor(b["source"], addr)
         b.add_const(addr.reinterpret("uint"), offset % (1 << cw))
-        addresses.append(addr)
         state: list[Ref] = []
         for name, op in fields:
             word = g.local()
             invoke(b, op, name, address=addr, data=word)
             state.append(word)
         words.append(state)
+    return _roe_stencil(b, g, words, fmt, gamma, entropy_delta, mass, dx)
+
+
+def _roe_stencil(
+    b: Builder,
+    g: ArithmeticBuilder,
+    words: list[list[Ref]],
+    fmt: FixedFormat,
+    gamma: float,
+    entropy_delta: float,
+    mass: float,
+    dx: float,
+) -> Operation:
+    """Assemble the common left/right Roe flux difference and mass term."""
     face = roe_face(fmt=fmt, gamma=gamma, entropy_delta=entropy_delta)
     faces: list[tuple[Word, Word]] = []
     for i in range(2):
@@ -325,7 +368,9 @@ def roe_qfvm_block_encoding(
     from oracq.algorithms.input_model.sparse import real_symmetric_sparse_encoding
 
     if not 0 < padding_value <= amax:
-        raise ValidationError("The padding diagonal value must be positive and no greater than the element bound")
+        raise ValidationError(
+            "The padding diagonal value must be positive and no greater than the element bound"
+        )
     access = qfvm_sparse_access(inputs, padding_value=padding_value, **entry_options)
     return real_symmetric_sparse_encoding(access, inputs.fmt, amax, diagonal_nonnegative=True)
 
@@ -346,21 +391,15 @@ def rhs_qram_preparation(inputs: RoeQfvmInputs) -> StatePreparation:
         bits); amplitudes are written only on the first cell_width+2 bits, and
         the dilation half-block flag stays zero.
     """
-    n, aw = inputs.cell_width + 2, inputs.angle_width
-    prep = qram_state_prep(n, aw)
-    sign = qram_database(n, 1)
-    b = Builder(
-        _name("roe_rhs", n, aw),
-        {"target": Bits(n + 1), "work": Bits(n + aw + 1)},
-        resources_for(("prep", prep.operation), ("sign", sign.operation)),
-        attributes={"correctness": "pending", "algorithm": "qram_signed_residual_tree"},
+    from oracq.algorithms.input_model.oracles import signed_qram_tree
+
+    return signed_qram_tree(
+        inputs.cell_width + 2,
+        inputs.angle_width,
+        dilation=True,
+        algorithm="qram_signed_residual_tree",
+        name=_name("roe_rhs", inputs.cell_width + 2, inputs.angle_width),
     )
-    invoke(b, prep.operation, "prep", target=b["target"][:n], work=b["work"][: n + aw])
-    flag = b["work"][n + aw :]
-    invoke(b, sign.operation, "sign", address=b["target"][:n], data=flag)
-    b.z(flag)
-    invoke(b, sign.operation, "sign", address=b["target"][:n], data=flag)
-    return StatePreparation(annotate(b.finish(), "state_prep_isometry", zero_input=True))
 
 
 def qram_bindings(inputs: RoeQfvmInputs) -> dict[str, Binding]:
@@ -430,12 +469,7 @@ def qfvm_memories(
     Raises:
         ValidationError: The flow field mismatches the declared cell count, fixed-point format or angle format.
     """
-    if (
-        flow.n != (1 << inputs.cell_width)
-        or flow.fmt != inputs.fmt
-        or flow.angle_width != inputs.angle_width
-    ):
-        raise ValidationError("The QFVM flow field and the oracle disagree on cell count, fixed-point format or angle format")
+    inputs.check_flow(flow)
     result = flow.store.snapshot()
     result["geometry"] = geometry_cells(inputs)
     result["theta"] = ptheta_cells(inputs.fmt, inputs.angle_width, amax)
@@ -469,7 +503,9 @@ def roe_qfvm_problem(
     from oracq.algorithms.qlss.qlss import LinearSystem, SparseSystem, SpectralPromise
 
     if not 0 < padding_value <= amax:
-        raise ValidationError("The padding diagonal value must be positive and no greater than the element bound")
+        raise ValidationError(
+            "The padding diagonal value must be positive and no greater than the element bound"
+        )
     if not isinstance(spectrum, SpectralPromise):
         raise ValidationError("The QFVM QLSS input requires an explicit SpectralPromise")
     extended = SpectralPromise(
@@ -568,7 +604,9 @@ def qfvm_sparse_access(
     """
 
     if padding_value <= 0 or inputs.fmt.decode(inputs.fmt.encode(padding_value)) != padding_value:
-        raise ValidationError("The padding diagonal value must be a positive number exactly representable in the fixed-point format")
+        raise ValidationError(
+            "The padding diagonal value must be a positive number exactly representable in the fixed-point format"
+        )
     n = inputs.width
     geometry = inputs.geometry.operation
     locator = Builder(
@@ -583,6 +621,40 @@ def qfvm_sparse_access(
             "construction": "nine coherent transpositions",
         },
     )
+
+    def load_location(slot: Ref, word: Ref) -> None:
+        invoke(locator, geometry, "geometry", address=fuse(locator["column"], slot), data=word)
+
+    _location_network(locator, inputs, load_location)
+    location = annotate(locator.finish(), "sparse_location_inplace")
+
+    physical = roe_entry(inputs, **entry_options)
+    b = Builder(
+        _name("qfvm_sparse_entry", geometry, physical, padding_value),
+        {"row": Bits(n), "column": Bits(n), "data": Bits(inputs.fmt.width)},
+        resources_for(("geometry", geometry), ("physical", physical)),
+        attributes={
+            "value_encoding": "signed_fixed_point",
+            "value_fraction": inputs.fmt.fraction,
+            "matrix": "Hermitian dilation of Roe matrix, identity on padded coordinates",
+            "invalid_arithmetic": "entry totalized to zero",
+            "correctness": "pending",
+        },
+    )
+
+    def load_entry(slot: Ref, word: Ref) -> None:
+        invoke(b, geometry, "geometry", address=fuse(b["column"], slot), data=word)
+
+    _entry_network(b, inputs, physical, "physical", padding_value, load_entry)
+    entry = annotate(b.finish(), "sparse_entry_xor")
+    return SparseAccess(location, entry, n, inputs.fmt.width, 9)
+
+
+def _location_network(
+    locator: Builder, inputs: RoeQfvmInputs, load: Callable[[Ref, Ref], None]
+) -> None:
+    """Compile the nine transpositions using the supplied geometry query."""
+    n = inputs.width
     neighbors: list[Ref] = []
     lefts: list[Ref] = []
     for rank in range(9):
@@ -593,7 +665,7 @@ def qfvm_sparse_access(
         for bit in range(4):
             if (rank >> bit) & 1:
                 locator.x(slot[bit])
-        invoke(locator, geometry, "geometry", address=fuse(locator["column"], slot), data=data)
+        load(slot, data)
         locator.xor(data[:n], neighbor)
         # The padded variable has diagonal padding_value; the other eight distinct positions return zero elements.
         padded = locator.local("padded_neighbor_" + str(rank), Bits(n))
@@ -615,21 +687,18 @@ def qfvm_sparse_access(
     for left, right in zip(lefts, neighbors, strict=True):
         locator.call(value_transposition(n), index=locator["index"], a=left, b=right)
     locator.emit(Adjoint(setup))
-    location = annotate(locator.finish(), "sparse_location_inplace")
 
-    physical = roe_entry(inputs, **entry_options)
-    b = Builder(
-        _name("qfvm_sparse_entry", geometry, physical, padding_value),
-        {"row": Bits(n), "column": Bits(n), "data": Bits(inputs.fmt.width)},
-        resources_for(("geometry", geometry), ("physical", physical)),
-        attributes={
-            "value_encoding": "signed_fixed_point",
-            "value_fraction": inputs.fmt.fraction,
-            "matrix": "Hermitian dilation of Roe matrix, identity on padded coordinates",
-            "invalid_arithmetic": "entry totalized to zero",
-            "correctness": "pending",
-        },
-    )
+
+def _entry_network(
+    b: Builder,
+    inputs: RoeQfvmInputs,
+    physical: Operation,
+    prefix: str,
+    padding_value: float,
+    load: Callable[[Ref, Ref], None],
+) -> None:
+    """Select and uncompute geometry, including the padded identity diagonal."""
+    n = inputs.width
     selected = b.local("selected_geometry", Bits(inputs.geometry_width))
     # Every query restores these scratch registers before the next rank.
     # Keep only the selected geometry, rather than nine private scratch banks.
@@ -640,14 +709,14 @@ def qfvm_sparse_access(
         for bit in range(4):
             if (rank >> bit) & 1:
                 b.x(slot[bit])
-        invoke(b, geometry, "geometry", address=fuse(b["column"], slot), data=geom)
+        load(slot, geom)
         b.call(compare_words(n), a=b["row"], b=geom[:n], flag=match)
         # The valid bit of the raw geometry excludes the padded variable and invalid slots.
         with b.control(fuse(match, geom[inputs.geometry_width - 1])):
             b.xor(geom[: inputs.geometry_width - 1], selected[: inputs.geometry_width - 1])
             b.x(selected[inputs.geometry_width - 1])
         b.call(compare_words(n), a=b["row"], b=geom[:n], flag=match)
-        invoke(b, geometry, "geometry", address=fuse(b["column"], slot), data=geom)
+        load(slot, geom)
         for bit in range(4):
             if (rank >> bit) & 1:
                 b.x(slot[bit])
@@ -657,7 +726,7 @@ def qfvm_sparse_access(
     invoke(
         b,
         physical,
-        "physical",
+        prefix,
         source=source,
         row=row,
         col=col,
@@ -677,5 +746,3 @@ def qfvm_sparse_access(
             if (raw >> bit) & 1:
                 b.x(b["data"][bit])
     b.emit(Adjoint(forward))
-    entry = annotate(b.finish(), "sparse_entry_xor")
-    return SparseAccess(location, entry, n, inputs.fmt.width, 9)

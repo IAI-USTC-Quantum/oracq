@@ -11,6 +11,7 @@ import math
 import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import NoReturn, cast
 
 from oracq.infrastructure.ir import ValidationError
@@ -107,7 +108,7 @@ class Frontend:
         source: str | Callable[..., object] | Source,
         *,
         inputs: Mapping[str, Index | type | str] | None = None,
-        constants: Mapping[str, bool | int | float | complex] | None = None,
+        constants: Mapping[str, bool | int | float | complex | Fraction] | None = None,
         helpers: Mapping[str, Callable[..., object]] | None = None,
         max_unroll: int = 128,
         entry: str | None = None,
@@ -234,7 +235,7 @@ class Frontend:
         self,
         source: Callable[..., object] | Source,
         inputs: Mapping[str, Index | type | str] | None = None,
-        constants: Mapping[str, bool | int | float | complex] | None = None,
+        constants: Mapping[str, bool | int | float | complex | Fraction] | None = None,
     ) -> str:
         """Compile one function definition to MIR and return its symbol name.
 
@@ -380,7 +381,7 @@ class Frontend:
             self.nodes.append(key)
         return Value(self.intern[key], kind)
 
-    def constant(self, value: bool | int | float | complex, node: ast.AST) -> Value:
+    def constant(self, value: bool | int | float | complex | Fraction, node: ast.AST) -> Value:
         """Freeze one finite numeric value into a const node.
 
         Args:
@@ -393,6 +394,8 @@ class Frontend:
         Raises:
             FunctionCompileError: The numeric type is unsupported, or the value is non-finite such as NaN/Inf.
         """
+        if isinstance(value, Fraction):
+            return self.node("const", "real", data=(value.numerator, value.denominator))
         if type(value) not in (bool, int, float, complex):
             self.fail(node, "only finite numeric constants are allowed")
         if not (math.isfinite(value.real) and math.isfinite(value.imag)):
@@ -421,6 +424,8 @@ class Frontend:
         """
         if isinstance(value, Value) and self.nodes[value.id].op == "const":
             data = self.nodes[value.id].data
+            if value.kind == "real" and len(data) == 2:
+                return cast(float, Fraction(*data))
             return complex(*data) if value.kind == "complex" else data[0]
         self.fail(node, "a generation-time numeric constant is required here")
 

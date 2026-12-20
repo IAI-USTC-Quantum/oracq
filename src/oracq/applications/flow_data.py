@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from oracq.algorithms.common.arithmetic import FixedFormat
+from oracq.algorithms.input_model.geometry import CartesianGridND
 from oracq.infrastructure.ir import ValidationError
 
 
@@ -139,6 +140,7 @@ def riemann_flux(
     Raises:
         ValidationError: Density non-positive on either side, or the Roe-averaged squared sound speed non-positive.
     """
+
     def primitive(state: Sequence[float]) -> tuple[float, float, float, list[float]]:
         """Convert a one-sided conserved state to velocity, pressure, enthalpy and the flux vector."""
         rho, m, e = state
@@ -172,6 +174,25 @@ def riemann_flux(
     )
 
 
+def roe_grid_step(grid: CartesianGridND | None, count: int, dx: float | None) -> float:
+    """Match the periodic one-dimensional Roe stencil to a uniform mesh."""
+    if grid is not None:
+        if (
+            not isinstance(grid, CartesianGridND)
+            or grid.shape != (count,)
+            or grid.boundaries(0)[0].kind != "periodic"
+        ):
+            raise ValidationError("Roe flow requires a matching periodic one-dimensional grid")
+        if dx is not None and dx != grid.spacing[0]:
+            raise ValidationError("Roe spacing conflicts with the grid")
+        dx = grid.spacing[0]
+    if dx is None:
+        return 1.0
+    if type(dx) not in (int, float) or not math.isfinite(dx) or dx <= 0:
+        raise ValidationError("Roe spacing must be finite and positive")
+    return dx
+
+
 class RoeFlowData:
     """Periodic one-dimensional grid; three components padded to four; sign leaves plus a squared-norm and angle binary tree."""
 
@@ -183,7 +204,8 @@ class RoeFlowData:
         gamma: float = 1.4,
         entropy_delta: float = 0.125,
         angle_width: int = 10,
-        dx: float = 1.0,
+        dx: float | None = None,
+        grid: CartesianGridND | None = None,
     ) -> None:
         """Initialize the periodic grid and perform the first full update.
 
@@ -193,7 +215,8 @@ class RoeFlowData:
             gamma: Ratio of specific heats.
             entropy_delta: Harten entropy fix threshold.
             angle_width: Bit width of the rotation angle words in the residual angle tree.
-            dx: Grid step size; must be positive.
+            dx: Optional positive step. Defaults to one without a grid.
+            grid: Periodic Cartesian mesh with one sample per cell.
 
         Raises:
             ValidationError: Invalid cell count, component count or dx.
@@ -203,8 +226,11 @@ class RoeFlowData:
             cast("tuple[float, float, float]", tuple(map(float, x))) for x in states
         ]
         n = len(states)
+        dx = roe_grid_step(grid, n, dx)
         if n < 4 or n & (n - 1) or any(len(x) != 3 for x in states) or dx <= 0:
-            raise ValidationError("The flow field requires at least four power-of-two three-component cells and a positive dx")
+            raise ValidationError(
+                "The flow field requires at least four power-of-two three-component cells and a positive dx"
+            )
         self.fmt: FixedFormat = fmt
         self.gamma: float = gamma
         self.delta: float = entropy_delta
@@ -239,7 +265,9 @@ class RoeFlowData:
         """
         for cell, values in changed.items():
             if not 0 <= cell < self.n or len(values) != 3:
-                raise ValidationError("The flow field local update received an invalid address or component")
+                raise ValidationError(
+                    "The flow field local update received an invalid address or component"
+                )
         changed = {cell: tuple(map(float, values)) for cell, values in changed.items()}
 
         def state_at(cell: int) -> tuple[float, float, float]:

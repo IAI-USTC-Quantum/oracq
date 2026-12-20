@@ -437,7 +437,120 @@
             ],
             "minItems": 2,
             "maxItems": 2,
-            "items": false
+            "items": false,
+            "allOf": [
+              {
+                "if": {
+                  "prefixItems": [
+                    {
+                      "enum": [
+                        "supports_adjoint",
+                        "supports_controlled",
+                        "zero_input",
+                        "clean_work"
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "prefixItems": [
+                    {},
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "prefixItems": [
+                    {
+                      "enum": [
+                        "work_mode"
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "prefixItems": [
+                    {},
+                    {
+                      "enum": [
+                        "clean_exit",
+                        "postselect_zero",
+                        "purification_env"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "prefixItems": [
+                    {
+                      "enum": [
+                        "cleanup_mode"
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "prefixItems": [
+                    {},
+                    {
+                      "enum": [
+                        "unitary",
+                        "mbu_phase_tracked"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "prefixItems": [
+                    {
+                      "enum": [
+                        "error_model"
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "prefixItems": [
+                    {},
+                    {
+                      "enum": [
+                        "worst_case_op",
+                        "block_op",
+                        "tail_trace_distance"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "prefixItems": [
+                    {
+                      "enum": [
+                        "read_ports",
+                        "write_ports",
+                        "binding_captures"
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "prefixItems": [
+                    {},
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            ]
           }
         },
         "locals": {

@@ -106,7 +106,7 @@ class BindInvariantWitnessTests(unittest.TestCase):
                 slot.operation.program(),
                 {
                     "faithful": gate_prepare(COEFFICIENTS).operation,
-                    "wrong": gate_prepare((1.0, 1.0, 1.0, 1.0)).operation,
+                    "wrong": gate_prepare(tuple(reversed(COEFFICIENTS))).operation,
                 },
             )
 

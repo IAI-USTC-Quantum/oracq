@@ -4,17 +4,27 @@ from __future__ import annotations
 
 import cmath
 import itertools
+import json
 import math
 from collections.abc import Iterable, Sequence
+from fractions import Fraction
+from functools import lru_cache
 
-from oracq.algorithms.input_model.operators import BlockEncoding, _name, identity, scale
+from oracq.algorithms.input_model.operators import (
+    BlockEncoding,
+    _composed_attributes,
+    _name,
+    block_encoding,
+    identity,
+    scale,
+)
 from oracq.algorithms.input_model.oracles import (
     annotate,
     gate_state_prep,
     invoke,
     resources_for,
 )
-from oracq.infrastructure.builder import Builder
+from oracq.infrastructure.builder import Builder, Operation
 from oracq.infrastructure.ir import Bits, Ref, ValidationError
 
 
@@ -57,7 +67,19 @@ def pad_signal(a: BlockEncoding, width: int) -> BlockEncoding:
         resources_for(("a", a.operation)),
     )
     invoke(b, a.operation, "a", target=b["target"], signal=b["signal"][: a.signal_qubits])
-    return BlockEncoding(annotate(b.finish(), "block_encoding", be_alpha=a.alpha))
+    attrs = _composed_attributes("scale", (1, a))
+    attrs["signal_layout"] = json.dumps(
+        (
+            *a.signal_layout,
+            *(
+                (("padding", a.signal_qubits, width - a.signal_qubits),)
+                if width > a.signal_qubits
+                else ()
+            ),
+        ),
+        separators=(",", ":"),
+    )
+    return block_encoding(annotate(b.finish(), "block_encoding", **attrs), a.exact_alpha)
 
 
 def tensor(a: BlockEncoding, b: BlockEncoding) -> BlockEncoding:
@@ -89,7 +111,8 @@ def tensor(a: BlockEncoding, b: BlockEncoding) -> BlockEncoding:
         target=out["target"][b.width :],
         signal=out["signal"][: a.signal_qubits],
     )
-    return BlockEncoding(annotate(out.finish(), "block_encoding", be_alpha=a.alpha * b.alpha))
+    op = annotate(out.finish(), "block_encoding", **_composed_attributes("tensor", (1, a), (1, b)))
+    return block_encoding(op, a.exact_alpha * b.exact_alpha)
 
 
 def adjoint_be(a: BlockEncoding) -> BlockEncoding:
@@ -108,7 +131,10 @@ def adjoint_be(a: BlockEncoding) -> BlockEncoding:
     )
     with out.adjoint():
         invoke(out, a.operation, "a", target=out["target"], signal=out["signal"])
-    return BlockEncoding(annotate(out.finish(), "block_encoding", be_alpha=a.alpha))
+    return block_encoding(
+        annotate(out.finish(), "block_encoding", **_composed_attributes("scale", (1, a))),
+        a.exact_alpha,
+    )
 
 
 def lcu(terms: Iterable[tuple[complex, BlockEncoding]]) -> BlockEncoding:
@@ -124,11 +150,13 @@ def lcu(terms: Iterable[tuple[complex, BlockEncoding]]) -> BlockEncoding:
         ValidationError: There is no nonzero term, or the terms have inconsistent target widths.
 
     The phases of complex coefficients are realized by selector-controlled global
-    phases; signal is the concatenation of the select bits and each branch's
-    signal bits, with a trailing inverse preparation restoring the selector."""
+    phases. The selector is followed by a workspace shared by all branches.
+    A trailing inverse preparation restores the selector."""
     from oracq.algorithms.input_model.interfaces import as_block_encoding
 
-    terms = tuple((complex(c), as_block_encoding(a)) for c, a in terms if c != 0)
+    terms = tuple((c, as_block_encoding(a)) for c, a in terms if c != 0)
+    if any(not math.isfinite(abs(c)) for c, _ in terms):
+        raise ValidationError("LCU requires finite coefficients")
     if not terms:
         raise ValidationError("LCU requires at least one nonzero term")
     if len(terms) == 1:
@@ -136,7 +164,8 @@ def lcu(terms: Iterable[tuple[complex, BlockEncoding]]) -> BlockEncoding:
     width = terms[0][1].width
     if any(a.width != width for _, a in terms):
         raise ValidationError("LCU target widths do not match")
-    alpha = sum(abs(c) * a.alpha for c, a in terms)
+    exact = sum((Fraction(str(abs(c))) * a.exact_alpha for c, a in terms), start=Fraction(0))
+    alpha = float(exact)
     selector_width = (len(terms) - 1).bit_length()
     work_width = max(a.signal_qubits for _, a in terms)
     weights = [math.sqrt(abs(c) * a.alpha / alpha) for c, a in terms]
@@ -156,8 +185,15 @@ def lcu(terms: Iterable[tuple[complex, BlockEncoding]]) -> BlockEncoding:
             invoke(b, a.operation, f"term{i}", target=b["target"], signal=signal[: a.signal_qubits])
     with b.adjoint():
         invoke(b, prep.operation, target=selector, work=selector[:0])
-    return BlockEncoding(
-        annotate(b.finish(), "block_encoding", be_alpha=alpha, lcu_terms=len(terms))
+    return block_encoding(
+        annotate(
+            b.finish(),
+            "block_encoding",
+            lcu_terms=len(terms),
+            selector_width=selector_width,
+            **_composed_attributes("lcu", *terms),
+        ),
+        exact,
     )
 
 
@@ -175,6 +211,67 @@ def kronecker_sum(a: BlockEncoding, b: BlockEncoding | None = None) -> BlockEnco
     return lcu([(1, tensor(a, identity(b.width))), (1, tensor(identity(a.width), b))])
 
 
+def _less_than(builder: Builder, address: Ref, flag: Ref, bound: int) -> None:
+    """XOR x < bound via a linear borrow chain, uncomputing all private wires."""
+    from oracq.infrastructure.ir import Adjoint
+
+    if not bound:
+        return
+    if bound == 1 << address.width:
+        builder.x(flag)
+        return
+    # Factor out trailing zeros. For a single remaining bit no workspace is needed.
+    free = (bound & -bound).bit_length() - 1
+    address = address[free:]
+    bound >>= free
+    if address.width == 1:
+        with builder.control(address, 0):
+            builder.x(flag)
+        return
+    name = f"borrow_{len(builder.locals)}"
+    while name in builder._refs:
+        name += "_"
+    borrow = builder.local(name, Bits(address.width - 1))
+
+    def step(j: int, dest: Ref) -> None:
+        if not j:
+            with builder.control(address[0], 0):
+                builder.x(dest)
+        elif (bound >> j) & 1:
+            builder.x(dest)
+            with builder.control(address[j]), builder.control(borrow[j - 1], 0):
+                builder.x(dest)
+        else:
+            with builder.control(address[j], 0), builder.control(borrow[j - 1]):
+                builder.x(dest)
+
+    start = len(builder._frames[-1])
+    for j in range(address.width - 1):
+        step(j, borrow[j])
+    compute = tuple(builder._frames[-1][start:])
+    step(address.width - 1, flag)
+    builder.emit(Adjoint(compute))
+
+
+def toggle_interval(builder: Builder, address: Ref, flag: Ref, lo: int, hi: int) -> None:
+    """XOR membership in [lo, hi) with linear gate and scratch costs."""
+    if not 0 <= lo <= hi <= 1 << address.width:
+        raise ValidationError("interval outside address space")
+    if lo == hi:
+        return
+    size = hi - lo
+    if size & (size - 1) == 0 and lo % size == 0:
+        free = size.bit_length() - 1
+        if free == address.width:
+            builder.x(flag)
+        else:
+            with builder.control(address[free:], lo >> free):
+                builder.x(flag)
+        return
+    _less_than(builder, address, flag, lo)
+    _less_than(builder, address, flag, hi)
+
+
 def projector(width: int, accepted: Iterable[int]) -> BlockEncoding:
     """Build the projector BE onto the specified basis-state subspace.
 
@@ -185,12 +282,19 @@ def projector(width: int, accepted: Iterable[int]) -> BlockEncoding:
     Returns:
         BlockEncoding: The zero-signal corner block is the diagonal projector; basis states outside the set are kicked into the signal branch, with alpha 1.
     """
-    accepted = tuple(sorted(set(accepted)))
-    out = Builder(_name("projector", width, accepted), {"target": Bits(width), "signal": Bits(1)})
-    for value in range(1 << width):
-        if value not in accepted:
-            with out.control(out["target"], value):
-                out.x(out["signal"])
+    if isinstance(accepted, range) and accepted.step == 1:
+        intervals = [(accepted.start, accepted.stop)] if accepted else []
+    else:
+        intervals = []
+        for value in sorted(set(accepted)):
+            if intervals and intervals[-1][1] == value:
+                intervals[-1] = (intervals[-1][0], value + 1)
+            else:
+                intervals.append((value, value + 1))
+    out = Builder(_name("projector", width, intervals), {"target": Bits(width), "signal": Bits(1)})
+    out.x(out["signal"])
+    for lo, hi in intervals:
+        toggle_interval(out, out["target"], out["signal"], lo, hi)
     return BlockEncoding(annotate(out.finish(), "block_encoding", be_alpha=1.0))
 
 
@@ -212,6 +316,56 @@ def direct_sum(a: BlockEncoding, b: BlockEncoding) -> BlockEncoding:
     return lcu([(1, tensor(projector(1, [0]), a)), (1, tensor(projector(1, [1]), b))])
 
 
+@lru_cache(maxsize=128)
+def _ripple_shift(width: int, value: int) -> Operation:
+    """Add an odd constant modulo 2**width using linear work and gates.
+
+    Compute carries from the low bits. During the descending pass each
+    carry has served its only use in the next higher sum bit. Its two
+    source bits still have their original values, so erase it before
+    overwriting the current bit.
+    """
+    b = Builder(_name("ripple_shift", width, value), {"target": Bits(width)})
+    x = b["target"]
+    carry = b.local("carry", Bits(width - 1))
+
+    def toggle(i: int) -> None:
+        if i == 0:
+            b.xor(x[0], carry[0])
+        elif (value >> i) & 1:
+            # maj(x,1,c) = x OR c
+            b.x(carry[i])
+            with b.control(x[i], 0), b.control(carry[i - 1], 0):
+                b.x(carry[i])
+        else:
+            with b.control(x[i]), b.control(carry[i - 1]):
+                b.x(carry[i])
+
+    for i in range(width - 1):
+        toggle(i)
+    for i in reversed(range(width)):
+        if i < width - 1:
+            toggle(i)
+        if i:
+            b.xor(carry[i - 1], x[i])
+        if (value >> i) & 1:
+            b.x(x[i])
+    return b.finish()
+
+
+def shift_by(builder: Builder, target: Ref, amount: int) -> None:
+    """Translate an address by a constant with a linear-size strict gate expansion."""
+    value = amount % (1 << target.width)
+    if not value:
+        return
+    start = (value & -value).bit_length() - 1
+    high = target[start:]
+    if high.width <= 3:
+        builder.add_const(high.reinterpret("uint"), value >> start)
+    else:
+        builder.call(_ripple_shift(high.width, value >> start), target=high.reinterpret("bits"))
+
+
 def truncated_shift(width: int, last: int) -> BlockEncoding:
     """Build the truncated up-shift BE.
 
@@ -228,10 +382,8 @@ def truncated_shift(width: int, last: int) -> BlockEncoding:
     if not 1 <= last < 1 << width:
         raise ValidationError("truncated shift range is invalid")
     out = Builder(_name("shift", width, last), {"target": Bits(width), "signal": Bits(1)})
-    for value in range(last, 1 << width):
-        with out.control(out["target"], value):
-            out.x(out["signal"])
-    out.add_const(out["target"].reinterpret("uint"), 1)
+    toggle_interval(out, out["target"], out["signal"], last, 1 << width)
+    shift_by(out, out["target"], 1)
     return BlockEncoding(annotate(out.finish(), "block_encoding", be_alpha=1.0))
 
 
@@ -274,7 +426,9 @@ def matrix_pauli_encoding(
         raise ValidationError("matrix must be a square matrix of power-of-two dimension")
     n = (d - 1).bit_length()
     if n > 5:
-        raise ValidationError("explicit Pauli expansion is only for small instances of at most 5 bits; use an access oracle for larger instances")
+        raise ValidationError(
+            "explicit Pauli expansion is only for small instances of at most 5 bits; use an access oracle for larger instances"
+        )
     terms: list[tuple[complex, BlockEncoding]] = []
     for letters in itertools.product("IXYZ", repeat=n):
         coefficient = 0j

@@ -100,7 +100,7 @@ class OracleContractTests(unittest.TestCase):
         req = ProtocolContract(
             "state_consumer", (InputRequirement("b", (StatePreparationProtocol,)),)
         )
-        self.assertTrue(req.check(b=unitary).ok)
+        self.assertFalse(req.check(b=unitary).ok)
         self.assertTrue(req.check(b=prep).ok)
 
     def test_unitary_adapter_requires_work_promise(self):
@@ -229,5 +229,5 @@ class OracleContractTests(unittest.TestCase):
                 ),
             ),
         )
-        bound = bind(abstract_state_prep("B", 1).operation, {"B": op})
-        self.assertEqual(describe_oracle(Operation.from_program(bound)).implementation, "closed")
+        with self.assertRaisesRegex(ValidationError, "clean_work"):
+            bind(abstract_state_prep("B", 1).operation, {"B": op})

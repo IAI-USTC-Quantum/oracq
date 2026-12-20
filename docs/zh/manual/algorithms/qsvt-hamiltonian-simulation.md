@@ -25,16 +25,16 @@ API 入口：{obj}`qsvt_hamiltonian_simulation <oracq.algorithms.common.qsvt.qsv
 | 属性 | 含义 |
 |---|---|
 | `algorithm` | `"qsvt_hamiltonian_simulation"` |
-| `be_alpha` | 输出 BE 的归一化（1 与 $i$ 两支 LCU，为 2.0） |
+| `be_alpha` | 等于 `sim_scale`。将零信号块乘以该值即可还原演化。 |
 | `time` / `error` | 调用参数回显 |
 | `qsp_degree` | Bessel 截断度数 $K$（两支实际合成度数为不超过 $K$ 的偶 / 奇度数） |
 | `sim_scale` | 输出缩放 $2s$（零信号块约为 $e^{itA/\alpha}/\text{sim\_scale}$） |
 
 ## 实现要点
 
-截断度数自适应：$J_k(t)$ 用幂级数（纯 Python）计算，$K$ 取 Bessel 尾项绝对值之和不超过 `error`/4 的最小度数，上界封顶 40。两支统一缩放 $s = 1.5\max(\lVert f_c\rVert_\infty, \lVert f_s\rVert_\infty, 10^{-3})$，为虚部补全留出余量，$\text{sim\_scale} = 2s$。奇偶性校验（cos 支为偶函数、sin 支为奇函数）违例抛 {obj}`ValidationError <oracq.infrastructure.ir.ValidationError>`；虚部补全候选族（cos 支为常数加单偶次幂、sin 支为单奇次幂）逐个尝试，取首个可合成的候选。
+取使 Jacobi–Anger 尾项阶乘上界满足分配误差的最小阶数 $K$。两支的公共缩放为 $s=1.5\max(\|f_c\|_\infty,\|f_s\|_\infty,10^{-3})$，LCU 的归一化为 $2s$。相位自检容差至多为 `error/(4*s)` 且不超过 $10^{-5}$。
 
-适用边界：$t = 0$ 被拒绝（平凡情形）；$|t|$ 很大时所需截断度数会先于误差条件触及 40 上限，此时 `error` 界可能不被满足而不报错，调用方需自行核对。输出以 `sim_scale` 缩放，读出后需除回。
+直接合成要求时间非零。内置路线所需阶数超过 40 时抛出 `ValidationError`。`segmented_hamiltonian` 支持零时间，并对较长物理时间的 $\exp(-itH)$ 分段。各段信号寄存器独立，位宽随段数增长。相位自检使用有限网格。
 
 ## 验证方案
 

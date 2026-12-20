@@ -9,6 +9,17 @@ algorithms are decoupled from input models — one algorithm definition serves
 several input models (the abstract / gate / qram layers) through open
 declarations and batched binding.
 
+[Scientific inputs](../manual/scientific-inputs.md) cover Cartesian and
+sparse graph derivatives, signed and complex fields, linear, QHAM and
+Carleman evolution, Fokker–Planck density evolution and segmented QSVT.
+The planning API reports separate discretization, loading and evolution
+contributions. The hybrid measurement entry and the optional portable
+backends operate on their documented gate subsets.
+
+[One Newton correction](../manual/algorithms/newton.md) combines sparse
+finite-difference queries at a frozen QRAM snapshot with a CKS solve and
+signed real-coordinate measurement.
+
 ## Input model vocabulary
 
 | Abbreviation | Input model | Repository location |

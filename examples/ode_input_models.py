@@ -321,6 +321,7 @@ def main() -> None:
         scale(0.1, derivative_encoding(grid, (("x", 2),))),
         gate_state_prep([1, 0, 0, 0]),
         label="periodic_heat",
+        dissipative=True,
     )
     # QODEProtocol.__call__ has the same shape as the three-argument solver callback; declare solver by the callback type
     # so the return value of shifted_solver below can share the same loop variable as the protocol instances.

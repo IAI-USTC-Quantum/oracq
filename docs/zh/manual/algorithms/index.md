@@ -6,6 +6,14 @@
 
 | 子包 | 文件 | 实现与范围 |
 |---|---|---|
+| input_model | [`manifest.py`](../../api/algorithms/input_model/manifest.rst) | 可序列化的科学计算契约、角色与证据 |
+| input_model | [`geometry.py`](../../api/algorithms/input_model/geometry.rst) | 笛卡尔网格、逐面混合边界与经典参考行 |
+| input_model | [`discretization.py`](../../api/algorithms/input_model/discretization.rst) | 受控差分带与谱微分 |
+| input_model | [`graph_mesh.py`](../../api/algorithms/input_model/graph_mesh.rst) | CSR 与 ELLPACK 稀疏算子和零缺省 QRAM |
+| input_model | [`fields.py`](../../api/algorithms/input_model/fields.rst) | 门表、QRAM 和编译函数场 |
+| input_model | [`polynomial.py`](../../api/algorithms/input_model/polynomial.rst) | 多项式微分算子与方程语法 |
+| input_model | [`linearization.py`](../../api/algorithms/input_model/linearization.rst) | 同伦提升计划与多线性端口 |
+| qode | [`planning.py`](../../api/algorithms/qode/planning.rst) | 演化误差分配、资源选择和混合读出 |
 | input_model | [`contracts.py`](../../api/algorithms/input_model/contracts.rst) | 可检查输入契约：Oracle 能力/规格、协议契约与验收报告 |
 | input_model | [`operators.py`](../../api/algorithms/input_model/operators.rst) | BlockEncoding 类与 identity/product/scale/LCU 等基本组合 |
 | input_model | [`oracles.py`](../../api/algorithms/input_model/oracles.rst) | XorDatabase、StatePreparation、StateOracle、SparseAccess 四大 Oracle 范式与 abstract/gate/qram 工厂 |
@@ -33,7 +41,7 @@
 | common | [`integration.py`](../../api/algorithms/common/integration.rst) | Heinrich 量子求和与数值积分 |
 | qlss | [`qlss.py`](../../api/algorithms/qlss/qlss.rst) | 问题契约、Costa walk/filter、CKS 基础 Chebyshev/LCU 路线 |
 | qlss | [`vtaa_cks.py`](../../api/algorithms/qlss/vtaa_cks.rst) | CKS §5 变时幅度放大：QSP 判决时钟、分频带逆 LCU、Ambainis 嵌套放大与 A' 反计算 |
-| qnlss | [`newton.py`](../../api/algorithms/qnlss/newton.rst) | 量子牛顿法：M_F 数据结构、差分 Jacobian oracle |
+| qnlss | [`newton.py`](../../api/algorithms/qnlss/newton.rst) | [牛顿修正](newton.md)的稀疏雅可比矩阵、范数探针与带符号读出 |
 | qnlss | [`carleman.py`](../../api/algorithms/qnlss/carleman.rst) | 多项式 ODE 的 Carleman 有限阶张量提升 |
 | qode | [`ode.py`](../../api/algorithms/qode/ode.rst) | QODE 协议和 Euler history 组装；具体方法在独立文件中 |
 | qode | [`ode_models.py`](../../api/algorithms/qode/ode_models.rst) | Hermitian 反厄米分解与 LinearODE 共享输入模型 |

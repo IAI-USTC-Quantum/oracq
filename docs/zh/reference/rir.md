@@ -42,6 +42,10 @@ JSON 对象字符串。映射必须引用已声明资源，且局部名不重复
 参数顺序及全部调用实参。原有显式资源参数顺序保持；该属性不改变执行语义。
 没有此属性的历史程序仍可读取。绑定报告和开放成本台账分别保存，不新增 RIR 节点。
 
+变换能力 `supports_controlled`、`supports_adjoint` 和制备承诺 `zero_input`、`clean_work` 必须为布尔值。可选的 `work_mode` 为 `clean_exit`、`postselect_zero` 或 `purification_env`，仅第一种允许 `clean_work=true`。可选的 `cleanup_mode` 为 `unitary` 或 `mbu_phase_tracked`。`error_model` 可取 `worst_case_op`、`block_op` 或 `tail_trace_distance`。被迹出的环境或测量清理不授予相干受控与伴随能力。链接器检查全部已承诺的语义属性，以及公开端口的有序名称和类型。可选的[科学计算契约清单](../manual/scientific-inputs.md)使用规范程序摘要，不增加指令或线类型。
+
+可逆查询用 `read_ports` 和 `write_ports` 两个 JSON 数组字符串列出具名端口。两者必须同时出现，且每个公开寄存器恰好出现一次。标准数据库、邻接、稀疏位置、稀疏条目、幅度旋转和相位接口的完整角色与签名确定读写约定。其他可逆接口导出契约清单时需要显式给出读写布局。捕获映射中的逻辑名称和局部资源名各自唯一。
+
 ### 2.2 存储类型与位序
 
 Register 由 name 和 RegType 构成。RegType 由 kind 和 width 构成。width 必须是严格的 Python/JSON/YAML 整数，布尔值不能冒充宽度。

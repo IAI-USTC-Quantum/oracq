@@ -411,7 +411,9 @@ def schrodinger_sign_flipped_qode(g_be, initial, time, plan, *, degree):
     invoke(prep, transform, target=prep["target"][n:], work=prep["work"][:0])
     state = apply_be_to_state(
         evolution,
-        StatePreparation(annotate(prep.finish(), "state_prep_isometry", zero_input=True)),
+        StatePreparation(
+            annotate(prep.finish(), "state_prep_isometry", clean_work=True, zero_input=True)
+        ),
     )
     out = Builder(
         _name("verify_schrod_flip_inverse", state.operation),
@@ -824,15 +826,17 @@ def verify_lchs_fokker_planck(report):
     )
     g_mat = np.array(problem.generator_matrix())
     probabilities = boltzmann_distribution(problem)
-    initial = sde_state_preparation(probabilities, implementation="gate")
-    qode_problem = problem.qode_problem(initial)
+    initial = sde_state_preparation(probabilities, encoding="density")
+    shift = 1.0
+    qode_problem = problem.qode_problem(initial, shift=shift)
+    g_mat -= shift * np.eye(len(g_mat))
     solver = linear_qode(
         "lchs", plan=LCHS_PLAN, hamiltonian_function=partial(taylor_hamiltonian, degree=degree)
     )
     state = solver.solve(qode_problem, time)
     attrs = dict(state.operation.module.attributes)
     alpha_v = attrs["evolution_alpha"]
-    u0 = np.sqrt(np.array(probabilities))
+    u0 = np.array(probabilities) / np.linalg.norm(probabilities)
     a_mat = -g_mat
     l_mat = (a_mat + a_mat.T) / 2
     h_mat = (a_mat - a_mat.T) / 2j
@@ -840,7 +844,7 @@ def verify_lchs_fokker_planck(report):
         l_mat, h_mat, LCHS_PLAN.nodes, LCHS_PLAN.weights, time, degree, alpha_v, u0
     )
     exact_scipy = scipy.linalg.expm(g_mat * time) @ u0
-    exact_witness = np.array(matrix_exponential(problem.generator_matrix(), time)) @ u0
+    exact_witness = np.array(matrix_exponential(g_mat.tolist(), time)) @ u0
     classical_agreement = float(np.abs(exact_scipy - exact_witness).max())
     program = state.operation.program()
     # 66 thousand branches and a deep LCU event tree: the pysparq paths measured 71 s+ (adapter) / hundreds of seconds (rir),

@@ -42,13 +42,17 @@ def main() -> None:
                                   config=MathConfig(checkpoint_size=size), **options)
         generated = time.perf_counter()
         estimate = estimate_resources(result.program())
-        row = {"checkpoint_size": size, "qubits": estimate.qubits,
-               "mcx_ancilla": estimate.mcx_ancilla,
-               "lowered_qubits": estimate.qubits + estimate.mcx_ancilla,
-               "toffoli": estimate.toffoli, "clifford": estimate.clifford,
-               "modules": len(result.program().modules),
-               "generate_seconds": generated - started,
-               "estimate_seconds": time.perf_counter() - generated}
+        row = {
+            "checkpoint_size": size,
+            "qubits": estimate.qubits,
+            "mcx_ancilla": estimate.mcx_ancilla,
+            "lowered_qubits": estimate.qubits,
+            "toffoli": estimate.toffoli,
+            "clifford": estimate.clifford,
+            "modules": len(result.program().modules),
+            "generate_seconds": generated - started,
+            "estimate_seconds": time.perf_counter() - generated,
+        }
         rows.append(row)
         print(json.dumps(row), flush=True)
     args.output.parent.mkdir(parents=True, exist_ok=True)

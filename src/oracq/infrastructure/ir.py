@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TypeAlias
 
 VERSION = "0.1"
@@ -392,6 +393,13 @@ class Module:
     body: tuple[Instruction, ...] | None
     attributes: tuple[tuple[str, str | int | float | bool], ...] = ()
     locals: tuple[Register, ...] = ()
+
+    @cached_property
+    def _yaml_item(self) -> str:
+        """Canonical, anchor-free sequence item shared across enclosing DAGs."""
+        from oracq.infrastructure.serialization import _yaml, encode
+
+        return _yaml({"modules": [encode(self)]}).removeprefix("modules:\n")
 
 
 @dataclass(frozen=True)

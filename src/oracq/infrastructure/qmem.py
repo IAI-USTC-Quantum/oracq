@@ -61,16 +61,20 @@ def _ripple_add(builder: Builder, target: Ref, source: Ref, carry: Ref | None) -
     """
     width = target.width
     for i in range(width):
-        bit_t, bit_s = target[i], source[i]
+        bit_t = target[i]
+        bit_s = source[i] if i < source.width else None
         if carry is not None and i + 1 < width:
-            with builder.control(bit_t, 1), builder.control(bit_s, 1):
-                builder.x(carry[i])
+            if bit_s is not None:
+                with builder.control(bit_t, 1), builder.control(bit_s, 1):
+                    builder.x(carry[i])
             if i:
                 with builder.control(bit_t, 1), builder.control(carry[i - 1], 1):
                     builder.x(carry[i])
-                with builder.control(bit_s, 1), builder.control(carry[i - 1], 1):
-                    builder.x(carry[i])
-        builder.xor(bit_s, bit_t)
+                if bit_s is not None:
+                    with builder.control(bit_s, 1), builder.control(carry[i - 1], 1):
+                        builder.x(carry[i])
+        if bit_s is not None:
+            builder.xor(bit_s, bit_t)
         if i:
             # i>0 implies width>1, in which case the caller guarantees carry is allocated (span>1).
             builder.xor(cast(Ref, carry)[i - 1], bit_t)
@@ -225,6 +229,13 @@ class QMem:
         builder, spec = self.builder, self.spec
         if data.width != spec.data_width:
             raise ValidationError("data register width does not match the QRAM data width")
+        if kind == "load" and any(
+            x.register == y.register and x.start < y.start + y.width and y.start < x.start + x.width
+            for ref, _ in addr.terms
+            for x in ref.parts
+            for y in data.parts
+        ):
+            raise ValidationError("Load data must not overlap any address term")
         address_width = spec.address_width
         constant = addr.constant % (1 << address_width)
         direct = (
@@ -258,6 +269,9 @@ class QMem:
                 if all(shift >= end or shift + span <= start for start, end in occupied):
                     steps.append(("copy", target, source, None))
                 else:
+                    # Zero-extend through the most significant address bit.
+                    target = temp[shift:]
+                    span = target.width
                     carry = _fresh_local(builder, "qmem_carry", span - 1) if span > 1 else None
                     steps.append(("add", target, source, carry))
                 occupied.append((shift, shift + span))

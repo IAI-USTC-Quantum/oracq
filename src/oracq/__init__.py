@@ -19,7 +19,25 @@ from oracq.algorithms.input_model.contracts import (
     describe_oracle,
     requires,
 )
+from oracq.algorithms.input_model.fields import FieldOracleInput
+from oracq.algorithms.input_model.geometry import Boundary, CartesianGridND, SpatialMesh
+from oracq.algorithms.input_model.graph_mesh import CSR, SparseGraphMesh
+from oracq.algorithms.input_model.interfaces import UnitaryView
+from oracq.algorithms.input_model.manifest import (
+    BlockEncodingContract,
+    ContractManifest,
+    Evidence,
+    EvidenceTier,
+    ExactConstant,
+    MemoryBankContract,
+    ReversibleOracle,
+    ReversibleOracleContract,
+    StatePrepContract,
+    UnitaryContract,
+    restore_view,
+)
 from oracq.algorithms.input_model.ode import (
+    EvolutionProblem,
     GeneratorInput,
     MatrixInput,
     ODELayout,
@@ -40,7 +58,7 @@ from oracq.algorithms.input_model.operators import (
     scale,
     zero,
 )
-from oracq.algorithms.input_model.oracles import declare
+from oracq.algorithms.input_model.oracles import StateOracle, StatePreparation, XorDatabase, declare
 from oracq.algorithms.input_model.pde import (
     ArrayInput,
     InitialInput,
@@ -65,6 +83,7 @@ from oracq.algorithms.qlss.qlss import (
     SolveResult,
     SparseSystem,
     SpectralPromise,
+    make_qsvt_qlss,
 )
 from oracq.algorithms.qml.recommendation import (
     KPRecommendationConfig,
@@ -72,7 +91,20 @@ from oracq.algorithms.qml.recommendation import (
     kp_recommendation,
     sigma_from_phase,
 )
+from oracq.algorithms.qnlss.newton import (
+    NewtonFunction,
+    NewtonPatch,
+    NewtonStep,
+    NewtonTree,
+    newton_linear_step,
+)
 from oracq.algorithms.qode.ode import QODEProblem, QODEProtocol, QODESolver
+from oracq.algorithms.qode.planning import (
+    ErrorBudget,
+    ReadoutPlan,
+    SolverPlan,
+    segmented_hamiltonian,
+)
 from oracq.algorithms.qode.solver import (
     LinearODEMethod,
     ODECircuit,
@@ -81,6 +113,7 @@ from oracq.algorithms.qode.solver import (
     ODEResult,
     ODESolveInstance,
     PreparedODE,
+    compare_evolution_plans,
     qode_solve,
 )
 from oracq.algorithms.qpde.solver import (
@@ -186,6 +219,7 @@ from oracq.infrastructure.qram_schema import (
 from oracq.infrastructure.serialization import dumps, loads
 from oracq.infrastructure.validation import validate
 from oracq.infrastructure.verification import CompilerVerifier, VerificationReport
+from oracq.infrastructure.verifier import verifier_program
 
 from ._compat import install as _install_compatibility
 
@@ -195,6 +229,9 @@ __all__ = [
     "Adjoint",
     "Bits",
     "BlockEncoding",
+    "StateOracle",
+    "StatePreparation",
+    "XorDatabase",
     "Builder",
     "Call",
     "Classical",
@@ -352,4 +389,37 @@ _install_compatibility()
 del _install_compatibility
 
 
-__all__ += ["compile_qram"]
+__all__ += [
+    "compile_qram",
+    "EvolutionProblem",
+    "FieldOracleInput",
+    "Boundary",
+    "CartesianGridND",
+    "SpatialMesh",
+    "CSR",
+    "SparseGraphMesh",
+    "UnitaryView",
+    "ContractManifest",
+    "Evidence",
+    "EvidenceTier",
+    "ExactConstant",
+    "restore_view",
+    "BlockEncodingContract",
+    "StatePrepContract",
+    "ReversibleOracle",
+    "ReversibleOracleContract",
+    "UnitaryContract",
+    "MemoryBankContract",
+    "ErrorBudget",
+    "SolverPlan",
+    "compare_evolution_plans",
+    "ReadoutPlan",
+    "segmented_hamiltonian",
+    "make_qsvt_qlss",
+    "NewtonFunction",
+    "NewtonPatch",
+    "NewtonStep",
+    "NewtonTree",
+    "newton_linear_step",
+    "verifier_program",
+]

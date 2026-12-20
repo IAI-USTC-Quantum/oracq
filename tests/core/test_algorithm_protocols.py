@@ -28,6 +28,7 @@ from oracq.algorithms.input_model.interfaces import (
     BlockEncodingProtocol,
     StatePreparationProtocol,
     UnitaryProtocol,
+    UnitaryView,
 )
 from oracq.algorithms.input_model.oracles import basis_state
 from oracq.algorithms.qode.ode import linear_qode
@@ -37,7 +38,9 @@ class AlgorithmProtocolTests(unittest.TestCase):
     def test_one_gate_satisfies_multiple_protocols(self):
         b = Builder("OneGate", {"q": Bits(1)})
         b.x(b["q"])
-        gate = b.finish()
+        raw = b.finish()
+        self.assertNotIsInstance(raw, BlockEncodingProtocol)
+        gate = UnitaryView(raw)
         for interface in (UnitaryProtocol, StatePreparationProtocol, BlockEncodingProtocol):
             self.assertIs(requires(gate, interface), gate)
         problem = BlockSystem(identity(1), gate, SpectralPromise(1, 1))
@@ -50,7 +53,7 @@ class AlgorithmProtocolTests(unittest.TestCase):
     def test_full_unitary_register_layout_has_no_hidden_clean_work(self):
         b = Builder("TwoRegisterUnitary", {"a": Bits(1), "scratch": Bits(1)})
         b.x(b["scratch"])
-        state = b.finish().state_preparation()
+        state = UnitaryView(b.finish()).state_preparation()
         self.assertEqual(state.width, 2)
         self.assertEqual(simulate(state.operation.program()).amplitudes, {(2, 0): 1 + 0j})
 

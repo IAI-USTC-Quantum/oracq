@@ -310,7 +310,9 @@ class HybridTests(unittest.TestCase):
             simulate_hybrid(opened)
         impl = Builder("read", {"q": Bits(2)}, {"mem": QRAM(1, 1)})
         impl.qram("mem", impl["q"][0], impl["q"][1])
-        linked = bind(loads(dumps(opened)), {"oracle": impl.finish()})
+        from oracq.algorithms.input_model.oracles import annotate
+
+        linked = bind(loads(dumps(opened)), {"oracle": annotate(impl.finish(), "unitary")})
         self.assertEqual(linked.version, HYBRID_VERSION)
         self.assertFalse(unresolved(linked))
         self.law(linked, {(2, 2): 1}, {"oracle__mem": [1, 0]})

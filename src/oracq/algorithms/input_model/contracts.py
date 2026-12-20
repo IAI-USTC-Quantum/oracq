@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import NoReturn, TypeVar, cast
 
 from oracq.infrastructure.builder import Operation
@@ -242,8 +242,24 @@ def validate_signature(operation: object, fields: Iterable[str], path: str) -> N
     require_instance(operation, Operation, path)
     cast("Operation", operation).program()
     actual = {r.name: r.type for r in cast("Operation", operation).module.registers}
-    if set(actual) != set(fields) or any(t.kind != "bits" for t in actual.values()):
+    fields = tuple(fields)
+    if tuple(actual) != fields or any(t.kind != "bits" for t in actual.values()):
         fail("ORACLE_SIGNATURE", path, list(fields), list(actual), "requires the agreed bits register signature")
+
+
+def with_view_role(operation: Operation, role: str) -> Operation:
+    """Record an explicitly constructed view without inventing mathematical promises."""
+    attrs = dict(operation.module.attributes)
+    if attrs.get("oracle_paradigm") == role:
+        return operation
+    if attrs.get("oracle_paradigm") not in (None, "unitary"):
+        raise ValidationError(f"incompatible declared role for {role}")
+    if attrs.get("work_mode") == "purification_env":
+        raise ValidationError("a purification environment is not a clean work register")
+    attrs["oracle_paradigm"] = role
+    return replace(
+        operation, module=replace(operation.module, attributes=tuple(sorted(attrs.items())))
+    )
 
 
 def _operation_spec(operation: Operation, kind: str | None = None) -> OracleSpec:
@@ -256,8 +272,18 @@ def _operation_spec(operation: Operation, kind: str | None = None) -> OracleSpec
     caps = capabilities(program)
     regs = {r.name: r.type.width for r in module.registers}
     kind = kind or cast("str", attrs.get("oracle_paradigm", "unitary"))
-    main = regs.get("target", regs.get("address", regs.get("column")))
-    anc = regs.get("signal", regs.get("work"))
+    public = {
+        "block_encoding": ("target", "signal"),
+        "state_prep_isometry": ("target", "work"),
+        "state_oracle": ("target", "signal"),
+        "database_xor": ("address", "work"),
+        "sparse_location_inplace": ("column", "work"),
+        "sparse_entry_xor": ("column", "work"),
+        "phase_oracle": ("target", "work"),
+        "purification_access": ("system", "environment"),
+    }
+    target, work = public.get(kind, ("target", "signal"))
+    main, anc = regs.get(target), regs.get(work)
     return OracleSpec(
         str(kind),
         main,
@@ -444,6 +470,21 @@ class InputRequirement:
         """Adapt and check once, also keeping the actual view for use by the algorithm kernel."""
         path = f"{prefix}.{self.name}" if prefix else self.name
         expected_names = tuple(p.__name__ for p in self.protocols)
+        if isinstance(value, Operation) and self.adapter is not None:
+            from oracq.algorithms.input_model.manifest import restore_view
+
+            try:
+                value = restore_view(value)
+            except ValidationError as exc:
+                return (
+                    value,
+                    None,
+                    (
+                        ContractIssue(
+                            "INPUT_ADAPTER", path, expected_names, type(value).__name__, str(exc)
+                        ),
+                    ),
+                )
         if not any(isinstance(value, p) for p in self.protocols):
             return value, None, (
                 ContractIssue(

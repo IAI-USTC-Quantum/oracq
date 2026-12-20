@@ -71,7 +71,10 @@ def apply_stage(evo, amplitudes, *, sandwich):
     if sandwich == "forward":
         invoke(stage, qft(N_QUBITS), target=stage["target"], work=stage["work"][:0])
     state = apply_be_to_state(
-        evo, StatePreparation(annotate(stage.finish(), "state_prep_isometry", zero_input=True))
+        evo,
+        StatePreparation(
+            annotate(stage.finish(), "state_prep_isometry", clean_work=True, zero_input=True)
+        ),
     )
     out = Builder(
         "advect_readout",

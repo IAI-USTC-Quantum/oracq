@@ -17,7 +17,7 @@ CostaConfig(steps=2, kappa=4.0, schedule_power=1.5,
             filter_degree=2, filter_attenuation=0.2)
 dolph_chebyshev_plan(degree=2, attenuation=0.2)    # → FilterPlan
 lcu_filter(walk, plan)                             # coherent LCU filter, returns an Operation
-unary_weight_preparation(weights)                  # unary prefix superposition preparation
+unary_weight_preparation(weights)                  # target and zero-width work
 costa_qlss(a, bprep, config=None, *, filtering=None)  # kernel, returns a StateOracle
 make_costa_qlss(config=None)                       # → QLSSProtocol (input_model="block_encoding")
 ```

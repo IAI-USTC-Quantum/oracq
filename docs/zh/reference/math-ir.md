@@ -4,6 +4,8 @@
 
 MIR 是 Python 纯函数前端与 RIR 之间的生成层表示。它可以独立 JSON 往返，完整格式见 [Schema](schemas/math-ir.schema.json)。它不替代 RIR 0.1，也不把 Python 回调写入量子 IR。函数写法、已实现的数学范围与数值验证见手册[普通数学函数自动生成可逆量子模块](../manual/math-functions.md)。
 
+编译器的 `constants` 可接受 `fractions.Fraction`。JSON 往返保留整数对，降级时才进行量化。仅接受单元素实常量的读取器需先支持这种表示。可选的翻译契约字段 `guard_bits` 扩展中间字长，保持外部格式不变，最终转换向零截断。
+
 ## 对象与类型
 
 {obj}`MathProgram <oracq.infrastructure.mathfunc.graph.MathProgram>` 包含 version="0.1"、entry 和 functions。每个 {obj}`MathFunction <oracq.infrastructure.mathfunc.graph.MathFunction>` 包含唯一 name、源码 label、parameters、有序 nodes 和 returns。函数图无递归，helper 调用保留为 call 节点。
@@ -15,7 +17,7 @@ MIR 是 Python 纯函数前端与 RIR 之间的生成层表示。它可以独立
 | op | 参数 / data | 结果 |
 |---|---|---|
 | input | data=[参数名] | 参数的数学类型；index 转 real |
-| const | data=[实数或布尔]；复数为 [实部,虚部] | 声明的有限数值类型 |
+| const | 实数或布尔值使用单元素列表，有理实数使用两个整数 [分子, 正分母]，复数使用 [实部, 虚部] | 由 `kind` 区分 real、bool 和 complex |
 | add/sub/mul/div/pow | 两个数值节点 | real 或提升到 complex |
 | neg/conj | 一个数值节点 | 与输入同类型 |
 | real/imag/abs | 一个数值节点 | real |

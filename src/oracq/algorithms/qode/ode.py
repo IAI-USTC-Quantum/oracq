@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
+from typing import cast
 
 from oracq.algorithms.common.hamiltonian import taylor_hamiltonian
 from oracq.algorithms.common.state_preparation import extend_initial, select_subspace
@@ -44,16 +45,25 @@ class QODEProblem:
     dissipative: bool | None = None
     initial_norm: float | None = None
     evidence: str = "caller_declared_unverified"
+    growth_shift: float = 0.0
 
     def __init__(
-        self, generator: BlockEncodingProtocol, initial: StatePreparationProtocol,
-        dissipative: bool | None = None, initial_norm: float | None = None,
+        self,
+        generator: BlockEncodingProtocol,
+        initial: StatePreparationProtocol,
+        dissipative: bool | None = None,
+        initial_norm: float | None = None,
         evidence: str = "caller_declared_unverified",
+        growth_shift: float = 0.0,
     ) -> None:
         """Providers are normalized at the problem construction boundary; downstream algorithms read concrete views."""
         for key, value in (
-            ("generator", generator), ("initial", initial), ("dissipative", dissipative),
-            ("initial_norm", initial_norm), ("evidence", evidence),
+            ("generator", generator),
+            ("initial", initial),
+            ("dissipative", dissipative),
+            ("initial_norm", initial_norm),
+            ("evidence", evidence),
+            ("growth_shift", growth_shift),
         ):
             object.__setattr__(self, key, value)
         self.__post_init__()
@@ -65,6 +75,7 @@ class QODEProblem:
         require_instance(self.initial, StatePreparation, "QODEProblem.initial")
         if self.dissipative is not None and type(self.dissipative) is not bool:
             raise ValidationError("dissipative must be bool or None")
+        finite_real(self.growth_shift, "growth_shift", minimum=0)
         if self.initial_norm is not None:
             finite_real(self.initial_norm, "QODEProblem.initial_norm", minimum=0, strict=True)
         if not isinstance(self.evidence, str) or not self.evidence:
@@ -86,6 +97,7 @@ class QODESolver:
     name: str
     kernel: Callable[..., StateOracle]
     requires_dissipative: bool = False
+    recovery_plan: SchrodingerPlan | None = None
 
     def __post_init__(self) -> None:
         """Validate that the protocol name is nonempty, the kernel is callable, and the dissipativity precondition field is bool."""
@@ -225,7 +237,19 @@ class QODESolver:
         )
         # Store declaration provenance; no fabricated physical norm recovery capability is added.
         attrs = dict(result.operation.module.attributes)
+        if self.recovery_plan is not None:
+            # Low-level callers may inspect a deliberately aliased channel.
+            # Only allow physical magnitude recovery inside the verified window.
+            try:
+                self.recovery_plan.check_window(
+                    problem.generator.alpha, time, dissipative=problem.dissipative is True
+                )
+            except ValidationError:
+                attrs["recovery_window_valid"] = False
+            else:
+                attrs["recovery_window_valid"] = True
         attrs["qode_input_evidence"] = problem.evidence
+        attrs["growth_rescale_log"] = problem.growth_shift * time
         if problem.dissipative is not None:
             attrs["qode_dissipative_promise"] = problem.dissipative
         if problem.initial_norm is not None:
@@ -322,6 +346,7 @@ def linear_qode(
                 hamiltonian_function=hamiltonian_function,
                 **options,  # type: ignore[arg-type]
             ),
+            recovery_plan=cast(SchrodingerPlan, options.get("plan") or SchrodingerPlan()),
         )
     if method not in {"lchs", "cbmd"}:
         raise ValidationError("Unknown linear QODE method")

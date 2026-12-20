@@ -83,7 +83,9 @@ def main() -> None:
 
     b = Builder("MyXGate", {"q": Bits(1)})
     b.x(b["q"])
-    gate = b.finish()
+    from oracq.algorithms.input_model.interfaces import UnitaryView
+
+    gate = UnitaryView(b.finish())
     assert isinstance(gate, UnitaryProtocol)
     assert isinstance(gate, StatePreparationProtocol)
     assert isinstance(gate, BlockEncodingProtocol)

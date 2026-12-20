@@ -5,7 +5,11 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from oracq.algorithms.qode.ode import QODEProblem
+    from oracq.algorithms.qode.ode_models import LinearODE
 
 from oracq.algorithms.input_model.block_encoding import matrix_pauli_encoding, projector
 from oracq.algorithms.input_model.contracts import finite_real, positive_integer, require_instance
@@ -30,8 +34,14 @@ class ODELayout:
         positive_integer(self.size, "ODE.size")
         positive_integer(self.max_words, "ODE.max_initial_words")
         components = tuple(self.components)
-        if components and (len(components) != self.size or any(not isinstance(c, str) or not c for c in components) or len(set(components)) != self.size):
-            raise ValidationError("ODE component names must be nonempty, unique, and match the vector size")
+        if components and (
+            len(components) != self.size
+            or any(not isinstance(c, str) or not c for c in components)
+            or len(set(components)) != self.size
+        ):
+            raise ValidationError(
+                "ODE component names must be nonempty, unique, and match the vector size"
+            )
         object.__setattr__(self, "components", components)
 
     @property
@@ -39,18 +49,35 @@ class ODELayout:
         """The target register width, including the scalar case."""
         return max(1, (self.size - 1).bit_length())
 
-    def encode(self, values: Sequence[complex] | Mapping[str, Sequence[complex]]) -> tuple[complex, ...]:
+    @property
+    def uniform_factors(self) -> tuple[tuple[int, int], ...]:
+        """Bit widths and physical prefix lengths in increasing wire order."""
+        return ((self.width, self.size),)
+
+    def encode(
+        self, values: Sequence[complex] | Mapping[str, Sequence[complex]]
+    ) -> tuple[complex, ...]:
         """Encode physical components using the same initial inputs as PDEs."""
         if 1 << self.width > self.max_words:
-            raise ValidationError("initial vector materialization exceeds max_initial_words; provide an oracle input")
+            raise ValidationError(
+                "initial vector materialization exceeds max_initial_words; provide an oracle input"
+            )
         if isinstance(values, Mapping):
-            if not self.components or set(values) != set(self.components) or any(len(v) != 1 for v in values.values()):
+            if (
+                not self.components
+                or set(values) != set(self.components)
+                or any(len(v) != 1 for v in values.values())
+            ):
                 raise ValidationError("ODE initial mappings require one sample per named component")
             raw = tuple(complex(values[c][0]) for c in self.components)
         else:
             raw = tuple(map(complex, values))
-        if len(raw) != self.size or any(not math.isfinite(v.real) or not math.isfinite(v.imag) for v in raw):
-            raise ValidationError("ODE initial values must be finite and cover every physical component")
+        if len(raw) != self.size or any(
+            not math.isfinite(v.real) or not math.isfinite(v.imag) for v in raw
+        ):
+            raise ValidationError(
+                "ODE initial values must be finite and cover every physical component"
+            )
         return raw + (0j,) * ((1 << self.width) - self.size)
 
 
@@ -93,7 +120,9 @@ class OracleGeneratorInput:
 def _matrix(values: Sequence[Sequence[complex]], size: int) -> tuple[tuple[complex, ...], ...]:
     result = tuple(tuple(map(complex, row)) for row in values)
     if len(result) != size or any(len(row) != size for row in result):
-        raise ValidationError("ODE generator matrix must be square and match its physical dimension")
+        raise ValidationError(
+            "ODE generator matrix must be square and match its physical dimension"
+        )
     if any(not math.isfinite(v.real) or not math.isfinite(v.imag) for row in result for v in row):
         raise ValidationError("ODE generator entries must be finite")
     return result
@@ -117,16 +146,31 @@ class QRAMMatrixConfig:
         finite_real(self.value_scale, "ODE.qram_matrix.value_scale", minimum=0, strict=True)
         positive_integer(self.offset, "ODE.qram_matrix.offset", minimum=0)
 
-    def encode_matrix(self, values: Sequence[Sequence[complex]], word_length: int) -> dict[int, int]:
+    def encode_matrix(
+        self, values: Sequence[Sequence[complex]], word_length: int
+    ) -> dict[int, int]:
         """Quantize a real matrix, saturating the negative endpoint instead of wrapping."""
         positive_integer(word_length, "ODE.qram_matrix.word_length")
         matrix = _matrix(values, self.size)
         if any(v.imag or abs(v.real) > self.value_scale for row in matrix for v in row):
             raise ValidationError("QRAM matrix entries must be real and bounded by value_scale")
         storage, turns = 1 << max(1, (self.size - 1).bit_length()), 1 << word_length
-        return {self.offset + row * storage + column: min(turns - 1, round(
-            math.acos(matrix[row][column].real / self.value_scale if row < self.size and column < self.size else 0) * turns / math.pi
-        )) for row in range(storage) for column in range(storage)}
+        return {
+            self.offset + row * storage + column: min(
+                turns - 1,
+                round(
+                    math.acos(
+                        matrix[row][column].real / self.value_scale
+                        if row < self.size and column < self.size
+                        else 0
+                    )
+                    * turns
+                    / math.pi
+                ),
+            )
+            for row in range(storage)
+            for column in range(storage)
+        }
 
 
 @dataclass(frozen=True)
@@ -153,14 +197,16 @@ class QRAMMatrixInput:
         if layout.size != self.size:
             raise ValidationError("QRAM generator dimension must match the ODE layout")
         n, a, w = layout.width, self.qram.address_length, self.qram.word_length
-        b = Builder(_name("qram_ode_generator", self.qram.name, self.config),
-                    {"target": Bits(n), "signal": Bits(n + a + w + 1)},
-                    {self.qram.name: self.qram.type})
+        b = Builder(
+            _name("qram_ode_generator", self.qram.name, self.config),
+            {"target": Bits(n), "signal": Bits(n + 1)},
+            {self.qram.name: self.qram.type},
+        )
         row = b["signal"][:n]
-        address, angle = b["signal"][n:n + a], b["signal"][n + a:n + a + w]
-        flag = b["signal"][n + a + w]
+        address, angle = b.local("address", Bits(a)), b.local("angle", Bits(w))
+        flag = b["signal"][n]
         b.h(row)
-        b.xor(fuse(b["target"], row), address[:2 * n])
+        b.xor(fuse(b["target"], row), address[: 2 * n])
         b.add_const(address.reinterpret("uint"), self.config.offset)
         b.qram(self.qram.name, address, angle)
         for bit in range(w):
@@ -168,10 +214,18 @@ class QRAMMatrixInput:
                 b.ry(flag, 2 * math.pi * (1 << bit) / (1 << w))
         b.qram(self.qram.name, address, angle)
         b.add_const(address.reinterpret("uint"), (-self.config.offset) % (1 << a))
-        b.xor(fuse(b["target"], row), address[:2 * n])
+        b.xor(fuse(b["target"], row), address[: 2 * n])
         b.swap(b["target"], row)
         b.h(row)
-        encoding = BlockEncoding(annotate(b.finish(), "block_encoding", be_alpha=(1 << n) * self.config.value_scale))
+        encoding = BlockEncoding(
+            annotate(
+                b.finish(),
+                "block_encoding",
+                be_alpha=(1 << n) * self.config.value_scale,
+                **{self.qram.name + "_zero_safe": False},
+                **{self.qram.name + "_encoding": "dyadic_angle"},
+            )
+        )
         return PreparedGenerator(encoding, (self.qram,))
 
 
@@ -207,12 +261,21 @@ class MatrixInput:
             raise ValidationError("generator matrix dimension must match the ODE layout")
         if self.encoding == "qram":
             config = QRAMMatrixConfig(self.size, self.value_scale)
-            bank = register_qram(config.encode_matrix(self.values, self.angle_width), 2 * layout.width, self.angle_width)
+            bank = register_qram(
+                config.encode_matrix(self.values, self.angle_width),
+                2 * layout.width,
+                self.angle_width,
+            )
             return QRAMMatrixInput(bank, config).prepare_generator(layout)
         if layout.width > 5:
-            raise ValidationError("gate matrix expansion supports at most five target bits; provide a generator oracle")
+            raise ValidationError(
+                "gate matrix expansion supports at most five target bits; provide a generator oracle"
+            )
         storage = 1 << layout.width
-        matrix = [[self.values[r][c] if r < self.size and c < self.size else 0j for c in range(storage)] for r in range(storage)]
+        matrix = [
+            [self.values[r][c] if r < self.size and c < self.size else 0j for c in range(storage)]
+            for r in range(storage)
+        ]
         return PreparedGenerator(matrix_pauli_encoding(matrix, drop_tolerance=0))
 
 
@@ -241,6 +304,49 @@ class ODEProblem:
     components: tuple[str, ...] = ()
     dissipative: bool | None = None
     evidence: str = "caller_declared_unverified"
+    skew_hermitian: bool = False
+    growth_shift: float = 0.0
+
+    @classmethod
+    def from_quantum(
+        cls,
+        model: QODEProblem | LinearODE,
+        time: float,
+        *,
+        norm: float | None = None,
+        qrams: tuple[RegisteredQRAM, ...] = (),
+    ) -> ODEProblem:
+        """Convert a prepared u'=Gu or u'=-Au model, preserving its sign and norm."""
+        from oracq.algorithms.input_model.block_encoding import lcu
+        from oracq.algorithms.input_model.initial import OracleInput
+        from oracq.algorithms.qode.ode import QODEProblem
+        from oracq.algorithms.qode.ode_models import LinearODE
+
+        dissipative = None
+        evidence = "caller_declared_unverified"
+        shift = 0.0
+        if isinstance(model, QODEProblem):
+            generator = model.generator
+            dissipative = model.dissipative
+            evidence = model.evidence
+            shift = model.growth_shift
+            if norm is None:
+                norm = model.initial_norm
+        elif isinstance(model, LinearODE):
+            generator = lcu([(-1, model.parts.hermitian), (-1j, model.parts.h)])
+            evidence = model.label
+        else:
+            raise ValidationError("expected QODEProblem or LinearODE")
+        if norm is None:
+            raise ValidationError("physical evolution needs a declared initial norm")
+        return cls(
+            OracleGeneratorInput(generator, 1 << generator.width, qrams),
+            OracleInput(model.initial, norm, qrams),
+            time,
+            dissipative=dissipative,
+            evidence=evidence,
+            growth_shift=shift,
+        )
 
     def __post_init__(self) -> None:
         if not callable(getattr(self.generator, "prepare_generator", None)):
@@ -250,11 +356,19 @@ class ODEProblem:
         finite_real(self.final_time, "ODE.final_time", minimum=0)
         if self.dissipative is not None and type(self.dissipative) is not bool:
             raise ValidationError("ODE dissipative must be bool or None")
+        finite_real(self.growth_shift, "growth_shift", minimum=0)
+        if type(self.skew_hermitian) is not bool:
+            raise ValidationError("skew_hermitian must be boolean")
         if not isinstance(self.evidence, str) or not self.evidence:
             raise ValidationError("ODE evidence requires a nonempty description")
-        object.__setattr__(self, "components", ODELayout(self.generator.size, self.components).components)
+        object.__setattr__(
+            self, "components", ODELayout(self.generator.size, self.components).components
+        )
 
     @property
     def size(self) -> int:
         """Physical vector dimension shared by generator, initial state, and readout."""
         return self.generator.size
+
+
+EvolutionProblem = ODEProblem

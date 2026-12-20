@@ -88,8 +88,10 @@ class UnsignedSumTests(unittest.TestCase):
                     self.assertEqual(len(program.main.body), 9 * n + 1)
                     self.assertEqual(len(program.modules), 1)
                 estimate = op.estimate()
-                self.assertEqual(estimate.qubits, cost.public + cost.workspace)
-                self.assertEqual(estimate.qubits + estimate.mcx_ancilla, cost.strict_qubits)
+                self.assertEqual(
+                    estimate.qubits - estimate.mcx_ancilla, cost.public + cost.workspace
+                )
+                self.assertEqual(estimate.qubits, cost.strict_qubits)
                 self.assertEqual(
                     estimate.atoms,
                     Counter(toffoli=cost.toffoli, h=2 * cost.cnot, cz=cost.cnot),

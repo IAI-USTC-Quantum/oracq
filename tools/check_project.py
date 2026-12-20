@@ -66,17 +66,28 @@ def main():
     ]
     if args.verify_with:
         verifier = ["--verify-with", str(args.verify_with.resolve())]
-        commands.extend([
-            (
-                "verified_compilation",
-                [sys.executable, "examples/verified_compilation.py", *verifier,
-                 "--response", str(output / "compiler-response")],
-            ),
-            (
-                "compiler_verifier",
-                [sys.executable, "tools/check_compiler_verifier.py", *verifier],
-            ),
-        ])
+        commands.extend(
+            [
+                (
+                    "verified_compilation",
+                    [
+                        sys.executable,
+                        "examples/verified_compilation.py",
+                        *verifier,
+                        "--response",
+                        str(output / "compiler-response"),
+                    ],
+                ),
+                (
+                    "compiler_verifier",
+                    [sys.executable, "tools/check_compiler_verifier.py", *verifier],
+                ),
+                (
+                    "scientific_interop",
+                    [sys.executable, "tools/check_scientific_interop.py", *verifier, "--compiler"],
+                ),
+            ]
+        )
     if args.docs:
         commands.extend(
             [

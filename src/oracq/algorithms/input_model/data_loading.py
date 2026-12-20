@@ -32,7 +32,7 @@ def _normalize_table(
     table: Mapping[int, int] | Sequence[int], data_bits: int | None, path: str
 ) -> tuple[tuple[tuple[int, int], ...], int, int]:
     """Validate the lookup table and return ``(ordered entries, address bit width, data bit width)``; missing addresses are treated as 0."""
-    if isinstance(table, dict):
+    if isinstance(table, Mapping):
         pairs = tuple(sorted(table.items()))
     else:
         try:

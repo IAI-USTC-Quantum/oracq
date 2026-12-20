@@ -107,7 +107,7 @@ def _check_hermitian(
     d = len(matrix)
     scale = max(1.0, max(abs(v) for row in matrix for v in row))
     for i in range(d):
-        for j in range(i + 1, d):
+        for j in range(i, d):
             if abs(matrix[i][j] - matrix[j][i].conjugate()) > tol * scale:
                 raise ValidationError(f"{path} must be a Hermitian matrix")
     return matrix

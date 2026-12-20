@@ -72,7 +72,7 @@ from oracq import UnsignedSumCost, export_strict
 
 cost = UnsignedSumCost(4)
 est = op.estimate()
-assert est.qubits + est.mcx_ancilla == cost.strict_qubits
+assert est.qubits == cost.strict_qubits
 print(cost.strict_qubits, cost.toffoli, export_strict(op.program()).counts["toffoli"])
 ```
 

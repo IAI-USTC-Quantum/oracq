@@ -144,7 +144,7 @@ def compare(width: int, output: Path | None = None, memory: bool = False) -> Ite
             if atoms != expected or estimate.atoms != expected:
                 raise ValueError("gate counts disagree")
             if (
-                estimate.qubits != cost.public + cost.workspace
+                estimate.qubits - estimate.mcx_ancilla != cost.public + cost.workspace
                 or estimate.mcx_ancilla != 1
                 or artifact.text.splitlines()[0] != f"QINIT {cost.strict_qubits}"
             ):
@@ -209,7 +209,7 @@ def compare_fixed(width: int) -> Iterator[dict]:
         program = operation.program()
         estimate = operation.estimate()
         qinit = int(export_strict(program).text.splitlines()[0].split()[1])
-        if estimate.qubits + estimate.mcx_ancilla != qinit:
+        if estimate.qubits != qinit:
             raise ValueError("strict qubit count differs from the estimate")
         for a, b, initial_status in ((mask, 1, 3), (mask, mask, 0), (1, 0, 1), (0, mask, 2)):
             initial = dict(a=a, b=b, out=mask, status=initial_status)

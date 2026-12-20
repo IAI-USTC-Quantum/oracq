@@ -41,9 +41,13 @@ Returns a `BlockEncoding` whose zero-signal block is suppressed below `suppressi
 
 ## Implementation notes
 
-The synthesized degree is $2d$ ($f$ is a degree-$d$ Chebyshev combination of $x^2$, monomial degree $2d$), subject to the synthesis cap of 40 (i.e. $d \le 20$); exceeding it raises {obj}`ValidationError <oracq.infrastructure.ir.ValidationError>`. When `center` is nonzero, the spectrum is first shifted by the BE linear combination {obj}`linear_combination(1.0, a, -center, identity(a.width)) <oracq.algorithms.input_model.operators.linear_combination>`: a block encoding of $A - \text{center}\cdot I$ is constructed (the normalization becomes $\alpha + |\text{center}|$), the filtering acts on the shifted spectral variable $x' = (\lambda - \text{center})/(\alpha + |\text{center}|)$, and `gap` is measured in that variable.
+Both the center $c$ and gap $\Delta$ refer to $\lambda/\alpha$.
+The shift encodes $A-c\alpha I$ with normalization $\alpha(1+|c|)$.
+Use $x'=(\lambda/\alpha-c)/(1+|c|)$ and $\Delta'=\Delta/(1+|c|)$
+in the polynomial above. The output records `normalized_gap`. The
+bundled synthesizer accepts degrees $2d\le40$ subject to its self-check.
 
-$f$ saturates at $x = 0$ but $|f(\pm 1)| = 1/T_d(r) < 1$ leaves the endpoints unsaturated, so phases can be synthesized only with the imaginary-part completion $h = \text{sat}\cdot x^2$ ($\text{sat} = \sqrt{1 - f(1)^2}$); after synthesis the real part is extracted via $(U_\Phi + U_{-\Phi})/2$ (the mechanism is described in [QSP phase synthesis](qsp-phase-synthesis.md)). Applicability boundary: the input must be a block encoding; the shifted spectral values should lie in $[-1, 1]$ — whatever exceeds it loses the upper-bound guarantee.
+The imaginary completion tries even powers of the shifted variable. An equal-weight LCU extracts the real part. See [phase synthesis](qsp-phase-synthesis.md).
 
 ## Validation approach
 
@@ -66,16 +70,16 @@ Consistent with the `qsvt.py` row of the validation coverage matrix: convergence
 
 ## Numerical validation
 
-Paper-grade numerical experiments are in `tests/verification/verify_hamiltonian.py` (real-backend execution, no mock substitutes). Experiment design: first, a 1-qubit diagonal BE with center shift (eigenvalues 0.05 and 0.5, $\alpha = 0.5$; `gap = 0.2`, `d = 8`, `center = 0.1`; shifted spectral variables $x' \approx -0.083$ in the passband and $0.667$ in the stopband); second, a 2-qubit diagonal BE (eigenvalues 0.02, −0.03, 0.4, 0.55; `gap = 0.2`, `d = 6`, two passbands and two stopbands). On the three paths reference / rir-pysparq / originir-ext, the diagonal amplitudes of the zero-signal block are read out and cross-checked pointwise against the independent analytic evaluation of the Lin–Tong filter polynomial $f(x) = T_d(g(x^2))/T_d(r)$ (`math.cosh`/`acosh`, not through the in-library helpers).
+The independent diagonal-polynomial tests in `tests/verification/verify_hamiltonian.py` include a centered instance with eigenvalues 0.05 and 0.5, $\alpha=0.5$, $c=0.1$ and $\Delta=0.2$. It evaluates the shifted variables $0$ and $9/11$. A second instance has four eigenvalues and zero center.
 
 | Case | Scale | Backend paths | Metric | Value |
 |---|---|---|---|---|
-| `eigenstate-filter-centered-1q` | $2d = 16$, center=0.1 | reference, rir-pysparq, originir-ext | max_error | 1.32e-7 |
-| same as above | — | — | passband amplitude / stopband amplitude (suppression attribute 0.0779) | 0.748 / 0.0235 |
+| `eigenstate-filter-centered-1q` | $2d = 16$, center=0.1 | reference, rir-pysparq, originir-ext | max_error | 2.05e-6 |
+| same | | | passband / stopband amplitude (suppression 0.10525) | 1.0 / −0.08875 |
 | `eigenstate-filter-2q` | $2d = 12$, four eigenvalues | reference, rir-pysparq, originir-ext | max_error | 2.17e-10 |
 | same as above | — | — | passband minimum / stopband maximum (suppression attribute 0.174) | 0.914 / 0.174 |
 
-In both cases the stopband amplitudes do not exceed the `suppression` attribute bound; the 1.3e-7 deviation of the centered case is numerical noise of layer stripping at degree $2d = 16$, within the module's self-check tolerance (1e-5). Measured numerical boundary: $d = 10$ ($2d = 20$) is rejected by the phase-synthesis self-check, and the synthesizable region $d \le 8$ passes entirely.
+The absolute stopband amplitudes in these two instances are within the predicted suppression bounds.
 
 Reproduction command:
 

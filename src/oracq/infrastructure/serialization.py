@@ -194,11 +194,19 @@ def dumps(program: ir.Program, *, format: Literal["yaml", "json"] = "yaml") -> s
     """
     validate(program)
     canonical = replace(program, modules=tuple(sorted(program.modules, key=lambda m: m.name)))
-    data = encode(canonical)
     if format == "json":
+        data = encode(canonical)
         return (
             json.dumps(data, ensure_ascii=False, allow_nan=False, sort_keys=True, indent=2) + "\n"
         )
+    # With aliases disabled, each module has exactly the same rendering in
+    # every enclosing program. Keep the header and trailer in canonical key order.
+    header = _yaml(encode(replace(canonical, modules=())))
+    before, after = header.split("modules: []\n", 1)
+    return before + "modules:\n" + "".join(m._yaml_item for m in canonical.modules) + after
+
+
+def _yaml(data: object) -> str:
     _check_values(data)
     return yaml.dump(
         data,

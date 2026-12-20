@@ -36,18 +36,9 @@ zero_input 是库契约。当前阶段不证明调用位置上的量子态为零
 
 {obj}`bind(program, mapping) <oracq.infrastructure.linking.bind>` 返回新的 Program，不修改输入。mapping 的键必须是开放声明的名字，值为 {obj}`Operation <oracq.infrastructure.builder.Operation>` 或 {obj}`Binding <oracq.infrastructure.linking.Binding>`。
 
-实现的寄存器参数按位置匹配声明的 kind 和 width。实现可以使用不同的局部参数名。明确声明的范式、能力和 be_alpha 必须兼容。绑定的实现自身可以包含新的开放依赖，因此绑定不等于全程序立即闭合。
+实现的公开寄存器按名称、位置、类型和位宽匹配。私有寄存器可单独命名。原槽位保留为同名包装模块，调用实现时不会内联其指令。批量绑定先收集所有提供方的依赖，再解析槽位。
 
-实现通过一个同名包装模块接到原来的槽位。原始调用模块和接口用途仍然可见，实际实现不会被直接内联复制。
-
-`oracle_paradigm` 是可扩展的接口角色标识；`PARADIGMS` 列出内置约定，应用
-可用自定义标识符声明新角色。带有角色标记的具体实现须兼容声明；历史上没有
-角色标记的操作仍按 ABI 和能力检查。角色名不会自动证明矩阵或函数的数学性质。
-
-声明包含 `fixed_width`、`fixed_fraction`、`fixed_signed`、`rounding` 时，绑定
-要求对应实现属性一致；`be_alpha` 同样必须一致。实现显式否定声明所需的
-`zero_input` 或 `clean_work` 时拒绝绑定。缺少这些承诺的历史实现仍可绑定，
-因此绑定成功表示结构兼容，不表示已经验证零输入或复净。
+实现必须显式声明相同的 `oracle_paradigm`。声明中给出的语义属性必须一致，包括 `be_alpha`、定点格式、稀疏度、零输入和工作位清理约定。缺少必需的承诺会导致拒绝绑定。调用能力由依赖图推导，声明要求的能力必须可用。结构检查不证明声明的数学性质。
 
 {obj}`bind_with_report(program, mapping) <oracq.infrastructure.linking.bind_with_report>` 只执行一次链接，返回 {obj}`BindingResult <oracq.infrastructure.linking.BindingResult>`。
 `result.require()` 取得程序；`result.report.to_dict()` 输出输入和输出程序的

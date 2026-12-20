@@ -102,6 +102,8 @@ assert bell_pair.program() == program
 
 ## 输入模型与算子
 
+[科学计算输入与验证](docs/zh/manual/scientific-inputs.md)演示如何构造十位非周期网格、使用稀疏图算子、跨序列化保留契约以及还原物理解值。裸可逆线路要显式转换角色时可使用 `UnitaryView`，已经声明角色的序列化实现可用 `restore_view` 恢复。
+
 算法通过五类访问模型消费输入，彼此可组合：
 
 - 算子包装与基本组合（`identity`/`product`/`scale`/LCU）：[手册](docs/zh/manual/operators.md)、[API](docs/api/algorithms/input_model/operators.rst)；块编码代数见 [block_encoding](docs/api/algorithms/input_model/block_encoding.rst)。

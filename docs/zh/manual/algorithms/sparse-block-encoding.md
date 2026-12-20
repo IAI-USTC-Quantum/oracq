@@ -31,7 +31,7 @@ API 入口：{obj}`real_symmetric_sparse_encoding <oracq.algorithms.input_model.
 | `self_adjoint_extension` | `True`（Chebyshev walk 的前置条件） |
 | `correctness` | `"pending"` |
 
-辅助入口：`magnitude_rotation(fmt, amax)`（值宽 ≤ 12 位给显式门实现，超宽返回带 `amplitude_contract` 属性的待绑定声明）、{obj}`prefix_state(width, count) <oracq.algorithms.input_model.sparse.prefix_state>`（前缀均匀叠加）、{obj}`compare_words(width, kind) <oracq.algorithms.input_model.sparse.compare_words>`（eq/lt 布尔网络，缓存复用）、{obj}`chebyshev_block(a, degree) <oracq.algorithms.input_model.sparse.chebyshev_block>`（见下）。旧入口 {obj}`sparse_block_encoding <oracq.algorithms.input_model.sparse.sparse_block_encoding>` 已标注 legacy（`legacy_input_model=True`、`matrix_contract` 声明"legacy transduction unspecified"），仅供旧目录描述，不是一般稀疏输入适配器。
+`magnitude_rotation(fmt, amax, angle_bits=None)` 对八位以内的数值使用显式角表。更宽的字或显式指定的角度位数会选择可逆定点网络。它通过反复平方和格雷码转换得到二进制角度，按位旋转后反计算私有工作区。
 
 ## 实现要点
 
@@ -39,7 +39,7 @@ API 入口：{obj}`real_symmetric_sparse_encoding <oracq.algorithms.input_model.
 
 `chebyshev_block(a, degree)`：要求输入 BE 显式声明 `self_adjoint_extension`（普通 BE 不足以保证 Chebyshev 语义），{obj}`Repeat(degree) <oracq.infrastructure.ir.Repeat>` 交替"信号零态正反射 + 调用 a"，返回 `be_alpha = 1.0`、`argument_scale = a.alpha` 的行走幂，其零信号块实现 $T_k(A/\alpha)$。
 
-适用边界：仅实 Hermitian 加非负对角；一般矩阵须先做显式 Hermitian dilation。值宽超过 12 位时幅度转导是开放声明，绑定前程序不可执行。
+对称构造要求实厄米输入且对角非负。一般矩阵可先做厄米扩张。实稀疏矩阵也可用 `SparseGraphMesh` 的独立行列邻域构造块编码。
 
 ## 验证方案
 
@@ -51,7 +51,7 @@ API 入口：{obj}`real_symmetric_sparse_encoding <oracq.algorithms.input_model.
 
 ## 已知缺口与计划阶段
 
-无已知缺口，阶段 V1（验证覆盖矩阵 `sparse.py` / `block_encoding.py` 行缺口列为空）。符号相位约定与 alpha 换算已有小实例见证；大字长幅度转导以显式待绑定声明的形式保留，其量化误差界未单列见证。
+宽字旋转存在有限角度误差。`tests/core/test_scientific_solvers.py` 检查了含精确零在内的有符号 13 位输入。调用者仍需保证幅度上界有效。
 
 ## 相关链接
 

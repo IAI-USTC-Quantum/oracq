@@ -51,18 +51,30 @@ class DataAccessProbeTests(unittest.TestCase):
         width = self.inputs.geometry_width
 
         def legacy_probe():
-            b = Builder("legacy_geom_probe", {"column": Bits(self.inputs.width), "acc": Bits(width)})
+            b = Builder(
+                "legacy_geom_probe", {"column": Bits(self.inputs.width), "acc": Bits(width)}
+            )
             slot = b.local("slot", Bits(4))
             word = b.local("word", Bits(width))
             for rank in range(9):
                 for bit in range(4):
                     if (rank >> bit) & 1:
                         b.x(slot[bit])
-                invoke(b, self.inputs.geometry.operation, "geometry",
-                       address=fuse(b["column"], slot), data=word)
+                invoke(
+                    b,
+                    self.inputs.geometry.operation,
+                    "geometry",
+                    address=fuse(b["column"], slot),
+                    data=word,
+                )
                 b.xor(word, b["acc"])
-                invoke(b, self.inputs.geometry.operation, "geometry",
-                       address=fuse(b["column"], slot), data=word)
+                invoke(
+                    b,
+                    self.inputs.geometry.operation,
+                    "geometry",
+                    address=fuse(b["column"], slot),
+                    data=word,
+                )
                 for bit in range(4):
                     if (rank >> bit) & 1:
                         b.x(slot[bit])
@@ -98,20 +110,32 @@ class DataAccessProbeTests(unittest.TestCase):
         cw = data.cell_width
 
         def legacy_probe():
-            b = Builder("legacy_state_probe", {"cell": Bits(cw), "word0": Bits(FMT.width),
-                                               "word1": Bits(FMT.width), "word2": Bits(FMT.width)})
+            b = Builder(
+                "legacy_state_probe",
+                {
+                    "cell": Bits(cw),
+                    "word0": Bits(FMT.width),
+                    "word1": Bits(FMT.width),
+                    "word2": Bits(FMT.width),
+                },
+            )
             b.h(b["cell"])
             for name, out in zip(
                 ("rho", "momentum", "energy"), ("word0", "word1", "word2"), strict=True
             ):
-                invoke(b, getattr(self.inputs, name).operation, name,
-                       address=b["cell"], data=b[out])
+                invoke(
+                    b, getattr(self.inputs, name).operation, name, address=b["cell"], data=b[out]
+                )
             return bind_qfvm(b.finish().program(), self.inputs)
 
         b = Builder(
             "qmem_state_probe",
-            {"cell": Bits(cw), "word0": Bits(FMT.width),
-             "word1": Bits(FMT.width), "word2": Bits(FMT.width)},
+            {
+                "cell": Bits(cw),
+                "word0": Bits(FMT.width),
+                "word1": Bits(FMT.width),
+                "word2": Bits(FMT.width),
+            },
             {"state": QRAM(cw + 2, FMT.width)},
         )
         state = QMem(b, "state", shape=(3, 1 << cw))
@@ -179,7 +203,9 @@ class LocationEquivalenceTests(unittest.TestCase):
         legacy.call(
             legacy_location, column=legacy["column"], index=legacy["index"], work=legacy["work"]
         )
-        legacy_state = simulate(bind_qfvm(legacy.finish().program(), inputs), {"geometry": geometry})
+        legacy_state = simulate(
+            bind_qfvm(legacy.finish().program(), inputs), {"geometry": geometry}
+        )
 
         modern_location = qfvm_qmem_location(inputs)
         modern = Builder(
@@ -229,7 +255,10 @@ class ResidualEquivalenceTests(unittest.TestCase):
         modern_state = simulate(modern_prep.operation.program(), data.vector.snapshot(signed=True))
 
         def marginal(state, width):
-            return {key[0] & ((1 << width) - 1): amplitude for key, amplitude in state.amplitudes.items()}
+            return {
+                key[0] & ((1 << width) - 1): amplitude
+                for key, amplitude in state.amplitudes.items()
+            }
 
         left = marginal(legacy_state, inputs.cell_width + 2)
         right = marginal(modern_state, data.cell_width + 2)
@@ -291,3 +320,33 @@ class PhysicalEquivalenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScientificMeshTests(unittest.TestCase):
+    def test_common_mesh_spacing(self):
+        from oracq import CartesianGridND, ValidationError
+        from oracq.algorithms.qode.sde import FokkerPlanckProblem
+        from oracq.applications.qfvm import qfvm_memories
+
+        grid = CartesianGridND(("x",), (4,), (0.5,))
+        inputs = roe_qfvm_inputs(grid=grid, fmt=FMT, angle_width=AW)
+        self.assertEqual((inputs.cell_width, inputs.step()), (2, 0.5))
+        with self.assertRaisesRegex(ValidationError, "spacing"):
+            qfvm_qmem_physical(inputs, dx=1.0)
+        with self.assertRaisesRegex(ValidationError, "spacing"):
+            roe_entry(inputs, dx=1.0)
+        data = RoeQmemData(STATES, fmt=FMT, angle_width=AW, grid=grid)
+        self.assertEqual(
+            qfvm_memories(inputs, data.flow)["geometry"], data.memories(inputs)["geometry"]
+        )
+        self.assertEqual(data.flow.dx, 0.5)
+        with self.assertRaisesRegex(ValidationError, "spacing"):
+            qfvm_memories(inputs, RoeFlowData(STATES, fmt=FMT, angle_width=AW))
+        fpe = FokkerPlanckProblem.from_mesh(grid, 0, 1, first_center=-0.75)
+        self.assertEqual(fpe.points, (-0.75, -0.25, 0.25, 0.75))
+        for bad in (
+            CartesianGridND(("x",), (5,), (0.5,)),
+            CartesianGridND(("x",), (4,), (0.5,), "neumann"),
+        ):
+            with self.assertRaises(ValidationError):
+                roe_qfvm_inputs(grid=bad)

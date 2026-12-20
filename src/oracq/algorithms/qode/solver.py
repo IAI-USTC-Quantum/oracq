@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Protocol
 
 from oracq.algorithms.common.hamiltonian import taylor_hamiltonian
-from oracq.algorithms.common.solve import SolveCircuit, resolve_memory
+from oracq.algorithms.common.solve import SolveCircuit, shared_memory
 from oracq.algorithms.input_model.contracts import (
     ContractReport,
     finite_real,
@@ -30,8 +30,15 @@ from oracq.algorithms.input_model.qham import taylor_qode
 from oracq.algorithms.qode.cbmd import ContourPlan
 from oracq.algorithms.qode.lchs import QuadraturePlan
 from oracq.algorithms.qode.ode import QODEProblem, QODESolver, linear_qode
+from oracq.algorithms.qode.planning import (
+    ErrorBudget,
+    SolverPlan,
+    planned_lchs,
+    planned_taylor,
+    qsvt_evolution,
+)
 from oracq.algorithms.qode.schrodingerization import SchrodingerPlan
-from oracq.infrastructure.builder import Builder
+from oracq.infrastructure.builder import Builder, Operation
 from oracq.infrastructure.execution import RegisterState
 from oracq.infrastructure.ir import Bits, ValidationError
 from oracq.infrastructure.native import NativeRegistry
@@ -64,6 +71,7 @@ class PreparedODE:
     qrams: tuple[RegisteredQRAM, ...] = ()
     model: object | None = None
     amplitude_scale: float | None = None
+    plan: SolverPlan | None = None
 
     def __post_init__(self) -> None:
         if self.amplitude_scale is not None:
@@ -84,6 +92,7 @@ class LinearODEMethod:
     solver: QODESolver
     max_initial_words: int = 4096
     recover_taylor_scale: bool = False
+    budget: ErrorBudget | None = None
 
     def __post_init__(self) -> None:
         require_instance(self.solver, QODESolver, "ODE.solver")
@@ -92,30 +101,69 @@ class LinearODEMethod:
     def prepare(self, problem: ODEProblem) -> PreparedODE:
         """Resolve inputs, enforce method promises, and generate one physical state oracle."""
         layout = ODELayout(problem.size, problem.components, self.max_initial_words)
-        initial = require_instance(problem.initial.prepare_initial(layout), PreparedInitial, "ODE.initial")
-        generator = require_instance(problem.generator.prepare_generator(layout), PreparedGenerator, "ODE.generator")
+        initial = require_instance(
+            problem.initial.prepare_initial(layout), PreparedInitial, "ODE.initial"
+        )
+        generator = require_instance(
+            problem.generator.prepare_generator(layout), PreparedGenerator, "ODE.generator"
+        )
         # Validate the raw provider before composing padding projectors.
-        operator_state_contract(self.solver.name).check(generator=generator.encoding, initial=initial.preparation).require()
+        operator_state_contract(self.solver.name).check(
+            generator=generator.encoding, initial=initial.preparation
+        ).require()
         model = QODEProblem(
-            physical_generator(generator.encoding, layout), initial.preparation,
-            dissipative=problem.dissipative, initial_norm=initial.norm or None,
+            physical_generator(generator.encoding, layout),
+            initial.preparation,
+            dissipative=problem.dissipative,
+            initial_norm=initial.norm or None,
             evidence=problem.evidence,
+            growth_shift=problem.growth_shift,
         )
         report = self.solver.check(model, time=problem.final_time).require()
         if initial.norm == 0:
             b = Builder("zero_ode_solution", {"target": Bits(layout.width), "signal": Bits(1)})
             b.x(b["signal"])
-            return PreparedODE(StateOracle(annotate(b.finish(), "unitary", algorithm="zero_ode_solution")), report, model=model, amplitude_scale=1.0)
-        state = self.solver.solve(model, problem.final_time)
+            return PreparedODE(
+                StateOracle(annotate(b.finish(), "unitary", algorithm="zero_ode_solution")),
+                report,
+                model=model,
+                amplitude_scale=1.0,
+            )
+        plan = None
+        solver = self.solver
+        if self.budget and self.recover_taylor_scale:
+            plan = SolverPlan.taylor(model.generator.alpha, problem.final_time, self.budget)
+            solver = QODESolver("taylor", partial(planned_taylor, plan=plan))
+        elif self.budget and solver.name == "qsvt":
+            plan = SolverPlan.qsvt(model.generator.alpha, problem.final_time, self.budget)
+        elif self.budget and solver.name == "lchs":
+            plan = SolverPlan.lchs(model.generator.alpha, problem.final_time, self.budget)
+            solver = QODESolver("lchs", partial(planned_lchs, plan=plan), requires_dissipative=True)
+        state = solver.solve(model, problem.final_time)
         scale = None
-        if self.recover_taylor_scale:
-            alpha = dict(state.operation.module.attributes).get("evolution_alpha")
+        attrs = dict(state.operation.module.attributes)
+        if attrs.get("recovery_window_valid") is False:
+            raise ValidationError(
+                "selected Schrodinger channel is outside the non-aliased recovery window"
+            )
+        if self.recover_taylor_scale or "evolution_alpha" in attrs:
+            alpha = attrs.get("evolution_alpha")
             if not isinstance(alpha, (int, float)):
-                raise ValidationError("the Taylor solver did not supply its evolution normalization")
-            scale = initial.norm * alpha
+                raise ValidationError(
+                    "the Taylor solver did not supply its evolution normalization"
+                )
+            try:
+                scale = initial.norm * alpha * math.exp(problem.growth_shift * problem.final_time)
+            except OverflowError:
+                scale = math.inf
+            for key in ("warp_norm", "recovery_scale"):
+                factor = attrs.get(key, 1.0)
+                if not isinstance(factor, (int, float)):
+                    raise ValidationError(f"invalid recovery factor {key}")
+                scale *= factor
             if not math.isfinite(scale):
                 scale = None
-        return PreparedODE(state, report, (*generator.qrams, *initial.qrams), model, scale)
+        return PreparedODE(state, report, (*generator.qrams, *initial.qrams), model, scale, plan)
 
 
 @dataclass(frozen=True)
@@ -135,7 +183,11 @@ class ODEResult:
     def _physical(self) -> tuple[complex, ...]:
         names = [r.name for r in self.state.registers]
         target, signal = names.index("target"), names.index("signal")
-        amplitudes = {values[target]: amplitude for values, amplitude in self.state.amplitudes.items() if values[signal] == 0}
+        amplitudes = {
+            values[target]: amplitude
+            for values, amplitude in self.state.amplitudes.items()
+            if values[signal] == 0
+        }
         return tuple(amplitudes.get(i, 0j) for i in range(self.layout.size))
 
     @property
@@ -156,7 +208,9 @@ class ODEResult:
     def physical_values(self) -> tuple[complex, ...]:
         """Recover the generated approximation's magnitude when the method supplies its scale."""
         if self.amplitude_scale is None:
-            raise ValidationError("this ODE method did not supply physical magnitude recovery; read conditional amplitudes instead")
+            raise ValidationError(
+                "this ODE method did not supply physical magnitude recovery; read conditional amplitudes instead"
+            )
         return tuple(v * self.amplitude_scale for v in self._physical())
 
 
@@ -188,14 +242,25 @@ class ODESolveInstance:
     def prepare(self) -> ODESolveInstance:
         """Generate once, check closure and output layout, and resolve QRAM snapshots."""
         if self._prepared is None:
-            prepared = require_instance(self.method.prepare(self.problem), PreparedODE, "ODE.method")
+            prepared = require_instance(
+                self.method.prepare(self.problem), PreparedODE, "ODE.method"
+            )
             prepared.report.require()
             layout = ODELayout(self.problem.size, self.problem.components)
             if prepared.state.width != layout.width:
-                raise ValidationError("an ODE method must return the physical target register width")
+                raise ValidationError(
+                    "an ODE method must return the physical target register width"
+                )
             program = validate(prepared.state.operation.program(), require_closed=True)
-            memory = resolve_memory(program, prepared.qrams)
-            circuit = ODECircuit(program, tuple((name, tuple(sorted(cells.items()))) for name, cells in sorted(memory.items())))
+            program, memory = shared_memory(program, prepared.qrams)
+            if program.main != prepared.state.operation.module:
+                prepared = replace(prepared, state=StateOracle(Operation.from_program(program)))
+            circuit = ODECircuit(
+                program,
+                tuple(
+                    (name, tuple(sorted(cells.items()))) for name, cells in sorted(memory.items())
+                ),
+            )
             self._prepared, self._circuit = prepared, circuit
         return self
 
@@ -206,22 +271,52 @@ class ODESolveInstance:
         return self._circuit
 
     def _result(self, state: RegisterState, backend: str) -> ODEResult:
-        return ODEResult(state, ODELayout(self.problem.size, self.problem.components), backend, self.prepared.amplitude_scale)
+        return ODEResult(
+            state,
+            ODELayout(self.problem.size, self.problem.components),
+            backend,
+            self.prepared.amplitude_scale,
+        )
+
+    def run_reference(self, *, max_steps: int = 1_000_000, max_states: int = 65536) -> ODEResult:
+        """Execute the prepared RIR using the reference simulator, including its snapshots."""
+        from oracq.infrastructure.execution import simulate
+
+        circuit = self.circuit()
+        state = simulate(
+            circuit.program, circuit.memory, max_steps=max_steps, max_states=max_states
+        )
+        return self._result(state, "reference")
 
     def run_pysparq(
-        self, *, max_steps: int = 1_000_000, max_states: int = 65536,
+        self,
+        *,
+        max_steps: int = 1_000_000,
+        max_states: int = 65536,
         native_registry: NativeRegistry | None = None,
     ) -> ODEResult:
         """Execute the prepared circuit through the real optional PySparQ backend."""
-        return self._result(self.circuit().run_pysparq(max_steps=max_steps, max_states=max_states, native_registry=native_registry), "pysparq")
+        return self._result(
+            self.circuit().run_pysparq(
+                max_steps=max_steps, max_states=max_states, native_registry=native_registry
+            ),
+            "pysparq",
+        )
 
     def run_originir_ext(self, *, max_qubits: int = 24, max_steps: int = 1_000_000) -> ODEResult:
         """Execute the prepared circuit through the real optional UnifiedQuantum backend."""
-        return self._result(self.circuit().run_originir_ext(max_qubits=max_qubits, max_steps=max_steps), "originir_ext")
+        return self._result(
+            self.circuit().run_originir_ext(max_qubits=max_qubits, max_steps=max_steps),
+            "originir_ext",
+        )
 
 
 def qode_solve(
-    problem: ODEProblem, *, method: str | QODESolver | ODEMethod = "taylor", config: ODEConfig | None = None,
+    problem: ODEProblem,
+    *,
+    method: str | QODESolver | ODEMethod = "taylor",
+    config: ODEConfig | None = None,
+    epsilon: float | ErrorBudget | None = None,
 ) -> ODESolveInstance:
     """Select Taylor, LCHS, CBMD, Schrödingerization, or an application-defined method.
 
@@ -230,23 +325,98 @@ def qode_solve(
     """
     require_instance(problem, ODEProblem, "ODE.problem")
     selected: ODEMethod
+    budget = (
+        epsilon
+        if isinstance(epsilon, ErrorBudget)
+        else ErrorBudget(epsilon)
+        if epsilon is not None
+        else None
+    )
+    if budget and (not isinstance(method, str) or method.lower() not in {"qsvt", "taylor", "lchs"}):
+        raise ValidationError("automatic epsilon allocation requires taylor, lchs or qsvt")
     if isinstance(method, str):
-        cfg = require_instance(config, ODEConfig, "ODE.config") if config is not None else ODEConfig()
+        cfg = (
+            require_instance(config, ODEConfig, "ODE.config") if config is not None else ODEConfig()
+        )
         name = method.lower()
-        if name == "taylor":
+        if (
+            budget
+            and name == "lchs"
+            and (cfg.plan is not None or cfg.hamiltonian_function is not taylor_hamiltonian)
+        ):
+            raise ValidationError("automatic LCHS planning owns the quadrature and Taylor degrees")
+        if name == "qsvt":
+            if not problem.skew_hermitian or cfg.plan is not None:
+                raise ValidationError(
+                    "QSVT evolution requires a skew_hermitian declaration and no quadrature plan"
+                )
+            solver = QODESolver(
+                name, partial(qsvt_evolution, error=budget.evolution if budget else 0.01)
+            )
+        elif name == "taylor":
             if cfg.plan is not None:
-                raise ValidationError("Taylor evolution does not accept a quadrature or auxiliary-grid plan")
+                raise ValidationError(
+                    "Taylor evolution does not accept a quadrature or auxiliary-grid plan"
+                )
             solver = QODESolver("taylor", partial(taylor_qode, degree=cfg.taylor_degree))
         else:
             solver = linear_qode(name, plan=cfg.plan, hamiltonian_function=cfg.hamiltonian_function)
-        selected = LinearODEMethod(solver, cfg.max_initial_words, recover_taylor_scale=name == "taylor")
+        selected = LinearODEMethod(
+            solver, cfg.max_initial_words, recover_taylor_scale=name == "taylor", budget=budget
+        )
     else:
         if config is not None:
-            raise ValidationError("configure a custom ODE method or QODESolver directly instead of passing ODEConfig")
+            raise ValidationError(
+                "configure a custom ODE method or QODESolver directly instead of passing ODEConfig"
+            )
         if isinstance(method, QODESolver):
             selected = LinearODEMethod(method)
         elif callable(getattr(method, "prepare", None)):
             selected = method
         else:
-            raise ValidationError("an ODE method must implement prepare(problem) or be a QODESolver")
+            raise ValidationError(
+                "an ODE method must implement prepare(problem) or be a QODESolver"
+            )
     return ODESolveInstance(problem, selected)
+
+
+def compare_evolution_plans(
+    problem: ODEProblem,
+    epsilon: float | ErrorBudget,
+    *,
+    methods: tuple[str, ...] | None = None,
+) -> dict[str, dict[str, object]]:
+    """Generate and price applicable evolution circuits without executing them.
+
+    The default list includes Taylor, LCHS for a declared dissipative
+    generator and QSVT for a declared skew-Hermitian generator. Unsupported
+    or infeasible requests fail with the same diagnostic as qode_solve.
+    The estimates count logical gates before rotation synthesis.
+    """
+    if methods is None:
+        methods = ("taylor",)
+        if problem.dissipative:
+            methods += ("lchs",)
+        if problem.skew_hermitian:
+            methods += ("qsvt",)
+    if not methods or len(set(methods)) != len(methods):
+        raise ValidationError("expected distinct evolution methods")
+    result = {}
+    for name in methods:
+        instance = qode_solve(problem, method=name, epsilon=epsilon).prepare()
+        plan = instance.prepared.plan
+        circuit = instance.circuit()
+        cost = circuit.resource_estimate("toffoli+clifford+t+qram")
+        result[name] = {
+            "degree": plan.degree if plan else 0,
+            "segments": plan.segments if plan else 0,
+            "nodes": len(plan.quadrature.nodes) if plan and plan.quadrature else 0,
+            "operator_error": plan.contributions if plan else {},
+            "qubits": cost.qubits,
+            "toffoli": cost.toffoli,
+            "gate_total": cost.gate_total,
+            "qram_queries": cost.qram_total,
+            "memory_banks": len(circuit.memory),
+            "amplitude_scale": instance.prepared.amplitude_scale,
+        }
+    return result

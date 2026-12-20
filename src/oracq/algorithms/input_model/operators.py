@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import cmath
 import hashlib
+import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Protocol, cast
 
-from oracq.algorithms.input_model.contracts import OracleView, validate_signature
+from oracq.algorithms.input_model.contracts import OracleView, validate_signature, with_view_role
 from oracq.infrastructure.builder import Builder, Operation
 from oracq.infrastructure.ir import QRAM, Bits, Ref, ValidationError
 from oracq.infrastructure.serialization import dumps
@@ -32,6 +35,73 @@ def _name(kind: str, *values: object) -> str:
     """Generate a deterministic module name with the ``kind_`` prefix from the serialized content of the values."""
     serialized = [dumps(v.program()) if isinstance(v, Operation) else repr(v) for v in values]
     return kind + "_" + hashlib.sha256("\n".join(serialized).encode()).hexdigest()[:20]
+
+
+def _normalization(attrs: Mapping[str, str | float | int | bool]) -> Fraction:
+    """Check agreement between the executable scale and its optional rational form."""
+    value = attrs.get("be_alpha")
+    if (
+        type(value) not in (int, float)
+        or not math.isfinite(cast(float, value))
+        or cast(float, value) <= 0
+    ):
+        raise ValidationError("a BE must declare a finite positive be_alpha")
+    if "alpha_numerator" not in attrs and "alpha_denominator" not in attrs:
+        return Fraction(str(value))
+    num, den = attrs.get("alpha_numerator"), attrs.get("alpha_denominator")
+    if type(num) is not int or type(den) is not int or num <= 0 or den <= 0:
+        raise ValidationError("invalid exact block normalization")
+    alpha = Fraction(num, den)
+    try:
+        if float(alpha) != value:
+            raise ValidationError("be_alpha disagrees with the exact normalization")
+    except OverflowError as exc:
+        raise ValidationError("exact normalization is out of range") from exc
+    return alpha
+
+
+def _layout(
+    attrs: Mapping[str, str | float | int | bool], size: int
+) -> tuple[tuple[str, int, int], ...]:
+    """Decode consecutive, named zero-projection spans in little-endian order."""
+    selector = attrs.get("selector_width", 0)
+    if type(selector) is not int or not 0 <= selector <= size:
+        raise ValidationError("invalid selector width")
+    if "signal_layout" not in attrs:
+        return tuple(
+            (name, start, width)
+            for name, start, width in (
+                ("selector", 0, selector),
+                ("branch" if selector else "subspace", selector, size - selector),
+            )
+            if width
+        )
+    try:
+        spans = json.loads(str(attrs["signal_layout"]))
+    except ValueError as exc:
+        raise ValidationError("invalid signal layout") from exc
+    if not isinstance(spans, list):
+        raise ValidationError("expected signal spans")
+    result = []
+    offset = 0
+    for item in spans:
+        if not isinstance(item, list) or len(item) != 3:
+            raise ValidationError("invalid signal span")
+        name, start, width = item
+        if (
+            not isinstance(name, str)
+            or not name
+            or type(start) is not int
+            or start != offset
+            or type(width) is not int
+            or width < 1
+        ):
+            raise ValidationError("signal spans must partition the signal register")
+        offset += width
+        result.append((name, start, width))
+    if offset != size or (selector and result[0] != ("selector", 0, selector)):
+        raise ValidationError("signal layout disagrees with the register")
+    return tuple(result)
 
 
 @dataclass(frozen=True)
@@ -68,21 +138,30 @@ class BlockEncoding(OracleView):
         if set(registers) != {"target", "signal"} or any(
             t.kind != "bits" for t in registers.values()
         ):
-            raise ValidationError("a BE must have exactly the two bits interfaces target and signal")
+            raise ValidationError(
+                "a BE must have exactly the two bits interfaces target and signal"
+            )
         if not registers["target"].width:
             raise ValidationError("a BE target cannot be empty")
-        alpha = dict(self.operation.module.attributes).get("be_alpha")
-        if (
-            type(alpha) not in (int, float)
-            or not math.isfinite(cast("int | float", alpha))
-            or cast("int | float", alpha) <= 0
-        ):
-            raise ValidationError("a BE must declare a finite positive be_alpha")
+        object.__setattr__(self, "operation", with_view_role(self.operation, self.oracle_kind))
+        attrs = dict(self.operation.module.attributes)
+        _normalization(attrs)
+        _layout(attrs, registers["signal"].width)
 
     @property
     def alpha(self) -> float:
         """The normalization constant declared in the ``be_alpha`` module attribute."""
         return cast("float", dict(self.operation.module.attributes)["be_alpha"])
+
+    @property
+    def exact_alpha(self) -> Fraction:
+        """Exact rational normalization, using serialized decimal semantics by default."""
+        return _normalization(dict(self.operation.module.attributes))
+
+    @property
+    def signal_layout(self) -> tuple[tuple[str, int, int], ...]:
+        """Ordered spans as role, start bit and width. Every span is projected onto zero."""
+        return _layout(dict(self.operation.module.attributes), self.signal_qubits)
 
     @property
     def width(self) -> int:
@@ -95,7 +174,7 @@ class BlockEncoding(OracleView):
         return next(r.type.width for r in self.operation.module.registers if r.name == "signal")
 
 
-def block_encoding(operation: Operation, alpha: float = 1.0) -> BlockEncoding:
+def block_encoding(operation: Operation, alpha: float | Fraction = 1.0) -> BlockEncoding:
     """Wrap an operation with the ``target``/``signal`` signature as a block encoding.
 
     Writes ``be_alpha`` and ``oracle_paradigm`` into the module attributes and
@@ -113,11 +192,19 @@ def block_encoding(operation: Operation, alpha: float = 1.0) -> BlockEncoding:
         ValidationError: The operation violates the block-encoding signature or alpha constraint.
     """
     attributes = dict(operation.module.attributes)
+    scale_key = alpha
+    if isinstance(alpha, Fraction):
+        attributes["alpha_numerator"] = alpha.numerator
+        attributes["alpha_denominator"] = alpha.denominator
+        alpha = float(alpha)
+    else:
+        attributes.pop("alpha_numerator", None)
+        attributes.pop("alpha_denominator", None)
     attributes["be_alpha"] = alpha
     attributes["oracle_paradigm"] = "block_encoding"
     module = replace(
         operation.module,
-        name=_name("be", operation, alpha),
+        name=_name("be", operation, scale_key),
         attributes=tuple(sorted(attributes.items())),
     )
     return BlockEncoding(Operation(module, operation.dependencies))
@@ -174,19 +261,63 @@ def _resources(a: BlockEncoding, b: BlockEncoding | None = None) -> dict[str, QR
     return result
 
 
-def _call(
-    builder: Builder, operand: BlockEncoding, target: Ref, signal: Ref, prefix: str
-) -> None:
+def _call(builder: Builder, operand: BlockEncoding, target: Ref, signal: Ref, prefix: str) -> None:
     """Invoke the block-encoding operation in ``builder`` after mapping resources by prefix."""
     resources = {r.name: prefix + "__" + r.name for r in operand.operation.module.resources}
     builder.call(operand.operation, target=target, signal=signal, resources=resources)
+
+
+def _composed_attributes(
+    kind: str, *terms: tuple[complex, BlockEncoding]
+) -> dict[str, str | int | float | bool]:
+    """Combine declared bounds without upgrading evidence to a proof."""
+    attrs = [dict(be.operation.module.attributes) for _, be in terms]
+    result: dict[str, str | int | float | bool] = {}
+    if kind in {"product", "tensor"}:
+        left, right = terms[0][1], terms[1][1]
+        result["signal_layout"] = json.dumps(
+            (
+                *left.signal_layout,
+                *(
+                    (name, start + left.signal_qubits, width)
+                    for name, start, width in right.signal_layout
+                ),
+            ),
+            separators=(",", ":"),
+        )
+    elif kind == "scale":
+        for key in ("signal_layout", "selector_width", "physical_dim"):
+            if key in attrs[0]:
+                result[key] = attrs[0][key]
+    if (
+        kind in {"product", "lcu"}
+        and "physical_dim" in attrs[0]
+        and all(d.get("physical_dim") == attrs[0]["physical_dim"] for d in attrs)
+    ):
+        result["physical_dim"] = attrs[0]["physical_dim"]
+    if all("block_error" in d for d in attrs):
+        errors = [float(d["block_error"]) for d in attrs]
+        if kind in {"product", "tensor"}:
+            a, b = terms[0][1], terms[1][1]
+            result["block_error"] = (
+                errors[0] * b.alpha + errors[1] * a.alpha + errors[0] * errors[1]
+            )
+        else:
+            result["block_error"] = sum(abs(c) * e for (c, _), e in zip(terms, errors, strict=True))
+        result["block_error_tier"] = "declared"
+    if kind != "product" and all(
+        d.get("hermitian") is True and c.imag == 0 for d, (c, _) in zip(attrs, terms, strict=True)
+    ):
+        result["hermitian"] = True
+        result["hermitian_tier"] = "declared"
+    return result
 
 
 def product(a: BlockEncoding, b: BlockEncoding) -> BlockEncoding:
     """Compose the matrix product ``A·B`` of two block encodings.
 
     The two operations act in turn on the shared ``target`` (``b`` first, then
-    ``a``), with the signal bits concatenated at the high end for ``a``; the
+    ``a``), with the signal bits concatenated at the low end for ``a``; the
     returned block encoding has alpha ``a.alpha * b.alpha`` and a signal width
     equal to the sum of both.
 
@@ -206,11 +337,12 @@ def product(a: BlockEncoding, b: BlockEncoding) -> BlockEncoding:
         _name("product", a.operation, b.operation),
         {"target": Bits(a.width), "signal": Bits(a.signal_qubits + b.signal_qubits)},
         _resources(a, b),
+        attributes=_composed_attributes("product", (1, a), (1, b)),
     )
     signal = builder["signal"]
     _call(builder, b, builder["target"], signal[a.signal_qubits :], "b")
     _call(builder, a, builder["target"], signal[: a.signal_qubits], "a")
-    return block_encoding(builder.finish(), a.alpha * b.alpha)
+    return block_encoding(builder.finish(), a.exact_alpha * b.exact_alpha)
 
 
 def scale(coefficient: complex, a: BlockEncoding) -> BlockEncoding:
@@ -238,10 +370,11 @@ def scale(coefficient: complex, a: BlockEncoding) -> BlockEncoding:
         _name("scale", a.operation, coefficient),
         {"target": Bits(a.width), "signal": Bits(a.signal_qubits)},
         _resources(a),
+        attributes=_composed_attributes("scale", (coefficient, a)),
     )
     builder.global_phase(cmath.phase(coefficient))
     _call(builder, a, builder["target"], builder["signal"], "a")
-    return block_encoding(builder.finish(), abs(coefficient) * a.alpha)
+    return block_encoding(builder.finish(), Fraction(str(abs(coefficient))) * a.exact_alpha)
 
 
 def linear_combination(
@@ -253,7 +386,7 @@ def linear_combination(
     ``abs(cb)*b.alpha``; each branch compensates its coefficient phase via
     ``global_phase`` before acting on the shared ``target``. The returned block
     encoding has alpha equal to the sum of the two weights, and its signal bits
-    carry one extra select bit beyond the two operations' signals. When one
+    share the wider branch workspace and add one select bit. When one
     coefficient is zero it degenerates to ``scale``.
 
     Args:
@@ -276,21 +409,6 @@ def linear_combination(
         return scale(cb, b)
     if cb == 0:
         return scale(ca, a)
-    alpha = abs(ca) * a.alpha + abs(cb) * b.alpha
-    theta = 2 * math.acos(math.sqrt(abs(ca) * a.alpha / alpha))
-    builder = Builder(
-        _name("lcu", a.operation, b.operation, ca, cb),
-        {"target": Bits(a.width), "signal": Bits(1 + a.signal_qubits + b.signal_qubits)},
-        _resources(a, b),
-    )
-    signal = builder["signal"]
-    select, sa, sb = signal[:1], signal[1 : 1 + a.signal_qubits], signal[1 + a.signal_qubits :]
-    builder.ry(select, theta)
-    with builder.control(select, 0):
-        builder.global_phase(cmath.phase(ca))
-        _call(builder, a, builder["target"], sa, "a")
-    with builder.control(select, 1):
-        builder.global_phase(cmath.phase(cb))
-        _call(builder, b, builder["target"], sb, "b")
-    builder.ry(select, -theta)
-    return block_encoding(builder.finish(), alpha)
+    from oracq.algorithms.input_model.block_encoding import lcu
+
+    return lcu(((ca, a), (cb, b)))

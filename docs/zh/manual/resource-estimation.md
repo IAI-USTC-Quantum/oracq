@@ -27,7 +27,7 @@ OriginIR-ext → basis 的真实降低链路计数到 **Toffoli + Clifford + T +
 
 开放程序的 `qubits=None`；`qubits_lower_bound` 是已知寄存器和私有工作区
 下界，`unknown_workspace` 列出未实现模块。MCX 辅助位也只覆盖已知实现。
-完整程序保持原有整数位数结果。QRAM 读写按入口逻辑资源分账，沿调用边替换
+QRAM 读写按入口逻辑资源分账，沿调用边替换
 形参，不把不同 bank 合并到内部同名参数。同一分析也有命令行入口，
 见[开放与闭合资源分析](cli.md#开放与闭合资源分析)。
 
@@ -36,14 +36,14 @@ OriginIR-ext → basis 的真实降低链路计数到 **Toffoli + Clifford + T +
 惰性迭代，小型程序可继续按序列读取；它不是可修改列表，也不是执行顺序。
 巨大 Repeat 的计数和 JSON 报告不会展开旋转列表。
 
-`epsilon` 表示每个旋转的合成配置，不是整个科学计算算法的总误差保证。
+`epsilon` 是所有待合成旋转的总预算，按出现次数均分。科学计算本身的误差需要另行分析。
 资源报告不为 QRAM 硬件、数据装载或物理纠错成本补上默认零值。
 
 ```python
 from oracq import estimate_resources, export_strict
 
 estimate = estimate_resources(program)          # 或 operation.estimate()
-estimate.qubits            # 入口寄存器 + 模块工作区（不含 MCX 池位）
+estimate.qubits            # 入口寄存器 + 模块工作区（含 MCX 池位）
 estimate.mcx_ancilla       # basis 池位（max(0, 最大控制数-1)）
 estimate.toffoli           # Toffoli 总数
 estimate.clifford          # H/S/SDG/X/Y/Z/CZ 原子总数

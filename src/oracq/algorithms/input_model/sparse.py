@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping
 from functools import lru_cache
@@ -69,7 +70,12 @@ def reversible_lookup(
         address=fuse(*(b[k] for k in inputs)),
         data=fuse(*(b[k] for k in outputs)),
     )
-    return annotate(b.finish(), "reversible_function")
+    return annotate(
+        b.finish(),
+        "reversible_function",
+        read_ports=json.dumps(list(inputs)),
+        write_ports=json.dumps(list(outputs)),
+    )
 
 
 def word_rotation(
@@ -286,8 +292,78 @@ def prefix_state(width: int, count: int) -> Operation:
     return b.finish()
 
 
-def magnitude_rotation(fmt: FixedFormat, amax: float) -> Operation:
-    """Small plain implementation for numeric words; above 12 bits an explicit to-be-bound transducer is kept.
+def _angle_fold(precision: int) -> Operation:
+    """Compute (2u-1)^2 in a shared fixed-point register format."""
+    net = BooleanNetwork()
+    u = net.input("u", precision + 2)
+    v = net.sub([0] + u[:-1], net.const(1 << precision, len(u)))
+    m = net.abs(v, True)
+    squared = net.square(m, 2 * len(m))
+    net.outputs = {"out": squared[precision : precision + len(u)]}
+    return net.operation()
+
+
+def _wide_magnitude(fmt: FixedFormat, amax: float, bits: int) -> Operation:
+    """Extract the Gray code of acos(2u-1)/pi by angle doubling."""
+    from oracq.infrastructure.ir import Adjoint
+
+    # Keep the accumulated perturbation from p squarings under control.
+    # The recurrence has Lipschitz constant four on [0,1].
+    f = 2 * bits + 6
+    net = BooleanNetwork()
+    raw = net.input("value", fmt.width)
+    mag = net.abs(raw, fmt.signed)
+    numerator, denominator = amax.as_integer_ratio()
+    # floor(2^f * raw / (2^fraction * amax)), saturated at unity.
+    # Clip the constant first. A nonzero input above the bound saturates.
+    factor = min(
+        1 << (f + fmt.width), (denominator << (f + fmt.width)) // (numerator << fmt.fraction)
+    )
+    scaled = net.mul(mag, net.const(factor, f + fmt.width + 1), f + 2 * fmt.width + 1)[fmt.width :]
+    net.outputs = {
+        "u": net.mux(net.any(scaled[f:]), net.const(1 << f, f + 2), net.resize(scaled, f + 2))
+    }
+    normalize = net.operation()
+    fold = _angle_fold(f)
+    b = Builder(
+        _name("sparse_angle", fmt, amax, bits),
+        {"value": Bits(fmt.width), "amplitude": Bits(1)},
+        attributes={
+            "entry_bound": amax,
+            "value_fraction": fmt.fraction,
+            "angle_bits": bits,
+            "amplitude_contract": "good amplitude sqrt(abs(value)/entry_bound)",
+        },
+    )
+    u = b.local("u0", Bits(f + 2))
+    b.call(normalize, value=b["value"], u=u)
+    angle = b.local("angle", Bits(bits))
+    for j in range(bits):
+        # Gray-to-binary by prefix XOR. A value of exactly one has its
+        # integer bit set, so both leading bits must be tested.
+        with b.control(u[f - 1 : f + 1], 0):
+            b.x(angle[j])
+        if j:
+            b.xor(angle[j - 1], angle[j])
+        if j + 1 < bits:
+            nxt = b.local(f"u{j + 1}", Bits(f + 2))
+            b.call(fold, u=u, out=nxt)
+            u = nxt
+    compute = tuple(b._frames[0])
+    for j in range(bits):
+        with b.control(angle[j]):
+            b.ry(b["amplitude"], math.pi / (1 << (j + 1)))
+    # The binary expansion of pi terminates just outside the angle word.
+    with b.control(b["value"], 0):
+        b.ry(b["amplitude"], math.pi / (1 << bits))
+    b.emit(Adjoint(compute))
+    return annotate(b.finish(), "reversible_function")
+
+
+def magnitude_rotation(
+    fmt: FixedFormat, amax: float, *, angle_bits: int | None = None
+) -> Operation:
+    """Magnitude transduction by angle doubling, with an exact small-word base case.
 
     Args:
         fmt: Fixed-point format of entry values.
@@ -295,8 +371,7 @@ def magnitude_rotation(fmt: FixedFormat, amax: float) -> Operation:
 
     Returns:
         Operation: Controlled Ry transduction with amplitude ``sqrt(|value|/amax)``;
-        for formats wider than 12 bits an open declaration awaiting binding is
-        returned.
+        words above eight bits use a reversible polynomial-size approximation.
     """
     name = _name("sparse_sqrt_rotation", fmt, amax)
     registers = {"value": Bits(fmt.width), "amplitude": Bits(1)}
@@ -305,8 +380,12 @@ def magnitude_rotation(fmt: FixedFormat, amax: float) -> Operation:
         "value_fraction": fmt.fraction,
         "amplitude_contract": "good amplitude sqrt(abs(value)/entry_bound)",
     }
-    if fmt.width > 12:
-        return declare(name, registers, paradigm="reversible_function", attributes=attrs)
+    if type(amax) not in (int, float) or not math.isfinite(amax) or amax <= 0:
+        raise ValidationError("entry bound must be positive and finite")
+    if angle_bits is not None and (type(angle_bits) is not int or angle_bits < 1):
+        raise ValidationError("angle_bits must be a positive integer")
+    if fmt.width > 8 or angle_bits is not None:
+        return _wide_magnitude(fmt, float(amax), angle_bits or fmt.width)
     b = Builder(name, registers, attributes=attrs)
     for raw in range(1 << fmt.width):
         magnitude = abs(fmt.decode(raw)) / amax
@@ -314,7 +393,7 @@ def magnitude_rotation(fmt: FixedFormat, amax: float) -> Operation:
         if angle:
             with b.control(b["value"], raw):
                 b.ry(b["amplitude"], angle)
-    return b.finish()
+    return annotate(b.finish(), "reversible_function")
 
 
 def real_symmetric_sparse_encoding(
@@ -338,7 +417,9 @@ def real_symmetric_sparse_encoding(
         BlockEncoding: Block encoding of a T†ST-type real symmetric sparse matrix.
     """
     if not diagonal_nonnegative:
-        raise ValidationError("the symmetric sparse adapter currently requires a non-negative diagonal; use an explicit Hermitian dilation for general matrices")
+        raise ValidationError(
+            "the symmetric sparse adapter currently requires a non-negative diagonal; use an explicit Hermitian dilation for general matrices"
+        )
     if not math.isfinite(amax) or amax <= 0 or fmt.width != access.value_width:
         raise ValidationError("invalid sparse value format or entry bound")
     n = access.width
@@ -413,7 +494,9 @@ def chebyshev_block(a: BlockEncoding, degree: int) -> BlockEncoding:
         ValidationError: The input block encoding lacks the self-adjoint unitary extension declaration, or the degree is negative.
     """
     if not dict(a.operation.module.attributes).get("self_adjoint_extension"):
-        raise ValidationError("Chebyshev walk requires an explicit self-adjoint unitary extension; a plain BE does not suffice")
+        raise ValidationError(
+            "Chebyshev walk requires an explicit self-adjoint unitary extension; a plain BE does not suffice"
+        )
     if degree < 0:
         raise ValidationError("Chebyshev degree cannot be negative")
     b = Builder(

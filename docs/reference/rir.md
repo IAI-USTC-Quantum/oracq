@@ -38,6 +38,26 @@ Attributes do not change instruction semantics. Libraries may agree on mathemati
 
 The linker preserves the attribute `binding_captures`, whose value is a JSON object string mapping logical resource names to this module's local resource names. The mapping must reference declared resources and the local names must not repeat; validate checks these constraints. It lets batched bindings reuse already-captured resources and canonicalizes, by logical name, the parameter order of newly added resources and of all call arguments. The original explicit resource parameter order is kept; the attribute does not change execution semantics. Historical programs without this attribute remain readable. Binding reports and the open-cost ledger are stored separately, adding no RIR nodes.
 
+The transformation flags `supports_controlled` and `supports_adjoint`
+and preparation promises `zero_input` and `clean_work` are Boolean.
+A declared `work_mode` is `clean_exit`, `postselect_zero` or
+`purification_env`. Only the first permits `clean_work=true`. When
+present, `cleanup_mode` is `unitary` or `mbu_phase_tracked`, and
+`error_model` is `worst_case_op`, `block_op` or `tail_trace_distance`.
+A traced environment or measurement-based cleanup does not grant
+coherent control and adjoint capabilities. The linker checks all promised
+semantic attributes and the ordered names and types of the public ports.
+The optional [scientific manifest](../manual/scientific-inputs.md) uses
+the canonical program digest. It adds no instruction or wire type.
+
+The optional `read_ports` and `write_ports` attributes are JSON array
+strings. When present they must appear together and partition the public
+registers by name. A standard database, adjacency, sparse location, sparse
+entry, amplitude rotation or phase oracle has a fixed access pattern for
+its full role and signature. Other reversible oracle signatures require
+explicit lists when exporting a contract manifest. The capture map also
+requires distinct logical names and distinct local names.
+
 ### 2.2 Storage types and bit order
 
 A Register consists of name and RegType. A RegType consists of kind and width. width must be a strict Python/JSON/YAML integer; a boolean must not impersonate a width.

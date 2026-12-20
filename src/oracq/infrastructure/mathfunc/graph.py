@@ -180,12 +180,19 @@ class MathProgram:
                 if node.op == "input" and (len(node.data) != 1 or node.data[0] not in params):
                     raise ValidationError("invalid MIR input reference")
                 if node.op == "const":
-                    if len(node.data) != (2 if node.kind == "complex" else 1):
+                    if node.kind != "bool" and any(type(v) is bool for v in node.data):
+                        raise ValidationError("expected a numerical MIR constant")
+                    if node.kind == "real" and len(node.data) == 2:
+                        if any(type(k) is not int for k in node.data) or node.data[1] <= 0:
+                            raise ValidationError("invalid MIR rational constant")
+                    elif len(node.data) != (2 if node.kind == "complex" else 1):
                         raise ValidationError("invalid MIR constant encoding")
                     import math
 
                     if any(
-                        type(x) not in (bool, int, float) or not math.isfinite(x) for x in node.data
+                        type(x) not in (bool, int, float)
+                        or (type(x) is float and not math.isfinite(x))
+                        for x in node.data
                     ):
                         raise ValidationError("MIR only accepts finite numeric constants")
                 if node.op == "call":

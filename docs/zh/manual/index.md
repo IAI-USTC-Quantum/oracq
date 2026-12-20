@@ -14,6 +14,7 @@ operators
 qmem
 qdata
 contracts
+scientific-inputs
 differential-equations
 math-functions
 compiler-verification

@@ -26,6 +26,25 @@ class SchemaTests(unittest.TestCase):
             with self.subTest(case=name):
                 self.validator.validate(yaml.safe_load(dumps(build_case(name).program)))
 
+    def test_scientific_metadata(self):
+        from oracq import ValidationError, loads
+
+        sample = json.loads(dumps(identity(1).operation.program(), format="json"))
+        for key, value in (
+            ("cleanup_mode", "unknown"),
+            ("error_model", "unknown"),
+            ("work_mode", "unknown"),
+            ("zero_input", 1),
+            ("clean_work", "true"),
+            ("read_ports", 1),
+            ("write_ports", False),
+            ("binding_captures", 0),
+        ):
+            sample["modules"][0]["attributes"] = [[key, value]]
+            self.assertFalse(self.validator.is_valid(sample))
+            with self.assertRaises(ValidationError):
+                loads(json.dumps(sample))
+
     def test_qram_fixture(self):
         from oracq import loads
 

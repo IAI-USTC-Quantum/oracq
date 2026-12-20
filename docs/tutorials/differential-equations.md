@@ -5,14 +5,14 @@
 This example considers `u'=-u`. We represent the generator via a BE of `-I`, prepare the initial state with a single X gate, and then choose <a href="../zh/manual/algorithms/lchs.html">LCHS</a> and <a href="../zh/manual/algorithms/schrodingerization.html">Schrödingerization</a> respectively. The generator is written as {obj}`scale <oracq.algorithms.input_model.operators.scale>` applied to {obj}`identity <oracq.algorithms.input_model.operators.identity>`, and the problem, together with its initial state, is packed into a {obj}`QODEProblem <oracq.algorithms.qode.ode.QODEProblem>`.
 
 ```{testcode}
-from oracq import Bits, Builder, QODEProblem, identity, scale
+from oracq import Bits, Builder, QODEProblem, UnitaryView, identity, scale
 from oracq.algorithms.qode.ode import linear_qode
 from oracq.algorithms.common.hamiltonian import taylor_hamiltonian
 from functools import partial
 
 b = Builder("initial_one", {"q": Bits(1)})
 b.x(b["q"])
-problem = QODEProblem(scale(-1, identity(1)), b.finish(),
+problem = QODEProblem(scale(-1, identity(1)), UnitaryView(b.finish()),
                       dissipative=True, initial_norm=1.0)
 kernel = partial(taylor_hamiltonian, degree=1)
 lchs = linear_qode("lchs", hamiltonian_function=kernel)

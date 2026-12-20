@@ -157,7 +157,17 @@ def _check_grid(
     accuracy = details["accuracy"]
     if not isinstance(accuracy, dict):
         return
-    parameters = mir.function_map[mir.entry].parameters
+    from oracq.infrastructure.mathfunc.graph import Parameter
+
+    parameters = tuple(
+        item
+        for p in mir.function_map[mir.entry].parameters
+        for item in (
+            (Parameter(p.name + "_real"), Parameter(p.name + "_imag"))
+            if p.kind == "complex"
+            else (p,)
+        )
+    )
     if len(accuracy["witness"]) != len(parameters) or bounds.keys() - {p.name for p in parameters}:
         raise ValidationError("verification report does not match the input domain")
     count = 1
@@ -278,6 +288,7 @@ class CompilerVerifier:
         *,
         fmt: FixedFormat,
         output_names: Sequence[str] | None = None,
+        guard_bits: int = 0,
         max_error: RationalInput | None = None,
         domain: Domain | None = None,
         originir: str | None = None,
@@ -288,7 +299,8 @@ class CompilerVerifier:
             source: Independent MIR object or its original JSON text.
             target: Actual compiled RIR, including the private workspace and calls.
             fmt: Caller-specified fixed-point word and scale.
-            output_names: Physical outputs in return order, using compiler defaults if omitted.
+            output_names: Logical outputs in return order, using compiler defaults if omitted.
+            guard_bits: Fractional guard bits used before the final truncation toward zero.
             max_error: Optional absolute error against rational MIR on the input grid.
                 Use an exact fraction such as "1/8". Zero requests exact numerical agreement.
             domain: Optional inclusive intervals by parameter, e.g. {"x": (-1, 1)}.
@@ -317,7 +329,11 @@ class CompilerVerifier:
         if bounds and budget is None:
             raise ValidationError("a numerical domain requires max_error")
         inputs = sum(
-            p.width if p.kind == "index" else 1 if p.kind == "bool" else fmt.width
+            p.width
+            if p.kind == "index"
+            else 1
+            if p.kind == "bool"
+            else (2 if p.kind == "complex" else 1) * fmt.width
             for p in graph.parameters
         )
         if inputs > 12:
@@ -333,6 +349,10 @@ class CompilerVerifier:
             "max_error": None if budget is None else _pair(budget),
             "domain": bounds,
         }
+        if type(guard_bits) is not int or not 0 <= guard_bits <= 32:
+            raise ValidationError("guard_bits must be an integer in 0..32")
+        if guard_bits:
+            contract["guard_bits"] = guard_bits
         files = {"source.mir.json": text, "target.rir.json": dumps(target, format="json")}
         if originir is not None:
             files["target.originir"] = originir

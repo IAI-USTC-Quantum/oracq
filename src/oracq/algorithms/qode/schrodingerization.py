@@ -26,7 +26,6 @@ from oracq.algorithms.input_model.oracles import (
     StateOracle,
     StatePreparation,
     annotate,
-    gate_state_prep,
     invoke,
     resources_for,
 )
@@ -92,6 +91,50 @@ class SchrodingerPlan:
         ):
             raise ValidationError("Invalid Schrodingerization auxiliary grid or channel")
 
+    def check_window(self, speed: float, time: float, *, dissipative: bool = False) -> None:
+        """Reject characteristic cones meeting a periodic image or the negative branch."""
+        finite_real(speed, "speed", minimum=0)
+        finite_real(time, "time", minimum=0)
+        p = self.selected_index * self.period / (1 << self.auxiliary_width)
+        reach = speed * time
+        if p + reach >= self.period / 2 or (not dissipative and p < reach):
+            raise ValidationError(
+                "selected Schrodinger channel is outside the non-aliased recovery window"
+            )
+
+    @classmethod
+    def for_evolution(cls, speed: float, time: float, step: float) -> SchrodingerPlan:
+        """Choose a positive, non-aliased channel at a requested mesh spacing."""
+        finite_real(speed, "speed", minimum=0)
+        finite_real(time, "time", minimum=0)
+        finite_real(step, "step", minimum=0, strict=True)
+        index = 1 + math.ceil(speed * time / step)
+        width = (4 * index).bit_length()
+        plan = cls(width, (1 << width) * step, index)
+        plan.check_window(speed, time)
+        return plan
+
+
+def exponential_warp(width: int, period: float) -> tuple[StatePreparation, float]:
+    """Prepare ``exp(-|p|)`` on a signed binary mesh and return its Euclidean norm."""
+    positive_integer(width, "warp.width")
+    finite_real(period, "warp.period", minimum=0, strict=True)
+    b = Builder(_name("warp", width, period), {"target": Bits(width), "work": Bits(0)})
+    target = b["target"]
+    step = period / (1 << width)
+    norm = 1.0
+    # Negative indices encode -(1 + bitwise complement of the low bits).
+    for bit in range(width):
+        ratio = math.exp(-step * (1 << bit if bit < width - 1 else 1))
+        norm *= math.hypot(1, ratio)
+        b.ry(target[bit], 2 * math.atan(ratio))
+    if width > 1:
+        with b.control(target[width - 1]):
+            b.x(target[: width - 1])
+    return StatePreparation(
+        annotate(b.finish(), "state_prep_isometry", zero_input=True, clean_work=True)
+    ), norm
+
 
 def schrodinger_qode(
     generator: BlockEncoding,
@@ -127,10 +170,9 @@ def schrodinger_qode(
     hamiltonian = lcu([(-1, tensor(momentum, parts.hermitian)), (-1, tensor(identity(p), parts.h))])
     evolution = hamiltonian_function(hamiltonian, time)
     require_instance(evolution, BlockEncoding, "schrodingerization.hamiltonian_function.output")
-    grid = [
-        (j if j < (1 << (p - 1)) else j - (1 << p)) * plan.period / (1 << p) for j in range(1 << p)
-    ]
-    warp = gate_state_prep([math.exp(-abs(x)) for x in grid])
+    j = plan.selected_index
+    selected_p = (j if j < (1 << (p - 1)) else j - (1 << p)) * plan.period / (1 << p)
+    warp, warp_norm = exponential_warp(p, plan.period)
     transform = qft(p)
     prep = Builder(
         _name("schrod_warp_initial", initial.operation, plan),
@@ -141,7 +183,10 @@ def schrodinger_qode(
     invoke(prep, warp.operation, target=prep["target"][n:], work=prep["work"][:0])
     invoke(prep, transform, target=prep["target"][n:], work=prep["work"][:0])
     state = apply_be_to_state(
-        evolution, StatePreparation(annotate(prep.finish(), "state_prep_isometry", zero_input=True))
+        evolution,
+        StatePreparation(
+            annotate(prep.finish(), "state_prep_isometry", clean_work=True, zero_input=True)
+        ),
     )
     out = Builder(
         _name("schrod_inverse_fourier", state.operation),
@@ -161,9 +206,11 @@ def schrodinger_qode(
         tagged(
             selected.operation,
             "schrodingerization_qode",
-            auxiliary_grid=json.dumps(grid),
-            selected_p=grid[plan.selected_index],
-            recovery_scale=math.exp(grid[plan.selected_index]),
+            auxiliary_grid=json.dumps({"width": p, "period": plan.period}),
+            selected_p=selected_p,
+            warp_norm=warp_norm,
+            evolution_alpha=evolution.alpha,
+            recovery_scale=math.exp(selected_p),
             recovery_assumption="selected p in valid warped region; periodic truncation pending",
         )
     )

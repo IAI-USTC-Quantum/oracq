@@ -1239,7 +1239,7 @@ def verify_costa(report):
             # unary_prefix encoding: the squared amplitude of the basis state with the first prefix positions set to 1 equals w/W
             basis = (1 << prefix) - 1
             unary_error = max(
-                unary_error, abs(abs(state.get((basis,), 0j)) ** 2 - weight / total)
+                unary_error, abs(abs(state.get((basis, 0), 0j)) ** 2 - weight / total)
             )
     report.case(
         "costa-plan-schedule-unary",

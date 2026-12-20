@@ -151,7 +151,12 @@ bindings = structured_fd_bindings(space, u_in)
 model = qham_input_model(plan, bindings, eta=-0.4)
 ```
 
-The reference differences support periodic and zero-extension Dirichlet boundaries; the structured shift implementation currently requires periodic grids with power-of-two axis lengths. Other discretizations, boundaries, or known-coefficient implementations can be provided through the same port bindings. The interpretation of physical coordinates belongs to the discretization layer; QODE only consumes the linear data on V.
+[Cartesian grids](scientific-inputs.md) support non-power-of-two
+axis lengths, periodic and mixed Dirichlet, Neumann and Robin faces.
+The periodic power-of-two layout has a dedicated shift implementation.
+Other layouts use controlled bands and reversible indexing. Fourier
+differentiation requires periodic power-of-two axes. For nonzero boundary
+data, construct a `PDEProblem` to include the affine source.
 
 ## 5. The initial state cannot be normalized block by block
 

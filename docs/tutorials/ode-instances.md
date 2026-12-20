@@ -72,7 +72,7 @@ and `OracleInput`, the [shared initial inputs](../api/algorithms/input_model/ini
 also used by PDEs. `ArrayInput` takes one flat vector of physical components;
 named mappings take a single sample per component, such as
 `{"u": [2], "v": [-1]}`. Signed and complex gate initial states are supported;
-the built-in QRAM rotation tree accepts nonnegative real amplitudes.
+the QRAM rotation tree adds a phase bank for signed or complex amplitudes.
 `OracleInput` wraps application-specific state preparation with its physical
 norm and memory banks.
 
@@ -128,7 +128,8 @@ bank names, unbound oracles, and incompatible widths fail before execution.
 | `taylor` (default) | `taylor_degree` | Finite polynomial; known normalization supports `physical_values()` |
 | `lchs` | `QuadraturePlan` in `plan` | Requires `dissipative=True`; finite quadrature and Hamiltonian errors remain separate |
 | `cbmd` | `ContourPlan` in `plan` | Requires `dissipative=True`; auxiliary-pole contributions and series tails remain omitted |
-| `schrodingerization` | `SchrodingerPlan` in `plan` | Caller validates the auxiliary grid and physical recovery region |
+| `schrodingerization` | `SchrodingerPlan` in `plan` | The instance checks the recovery window. Check spatial error separately. |
+| `qsvt` | `epsilon` | Requires a declared skew-Hermitian generator |
 
 For example, reuse LCHS with a caller-supplied quadrature:
 
@@ -152,12 +153,7 @@ declaration, not a proof of `Hermitian(G) <= 0`. No automatic generator shift
 is applied. `ODEConfig.hamiltonian_function` replaces the Hamiltonian simulation
 protocol used inside LCHS, CBMD, and Schrödingerization.
 
-These three methods currently expose conditional amplitudes through the
-instance, without a complete physical magnitude recovery contract;
-`physical_values()` therefore raises. This remains true if an arbitrary
-`QODESolver` is passed as `method`. An application-defined
-`ODEMethod.prepare(problem) -> PreparedODE` can supply its own verified scale
-and reuse the same lifecycle. Configure custom methods directly.
+All three methods can recover the finite approximation encoded by the circuit. LCHS and CBMD use the evolution block normalization. Schrödingerization also uses the warp norm and channel recovery factor. Check the recovery region and truncation error separately. A custom solver without normalization leaves `physical_values()` unavailable.
 
 This entry covers autonomous homogeneous **linear** systems. Time-dependent
 generators, source terms, and nonlinear ODEs require explicit adaptations.

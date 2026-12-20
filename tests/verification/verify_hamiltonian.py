@@ -741,9 +741,9 @@ def verify_eigenstate_filter(report):
     gap, degree, center = 0.2, 8, 0.1
     flt = eigenstate_filter(be, gap, degree, center=center)
     attrs = dict(flt.operation.module.attributes)
-    alpha_shifted = be.alpha + abs(center)
-    xs = [(0.05 - center) / alpha_shifted, (0.5 - center) / alpha_shifted]
-    expected = [filter_polynomial(gap, degree, x) for x in xs]
+    alpha_shifted = be.alpha * (1 + abs(center))
+    xs = [(v - be.alpha * center) / alpha_shifted for v in (0.05, 0.5)]
+    expected = [filter_polynomial(gap / (1 + abs(center)), degree, x) for x in xs]
     worst = 0.0
     for runner in (reference, rir_pysparq, originir_ext):
         block, _ = zero_signal_block(flt.operation, runner, 2)

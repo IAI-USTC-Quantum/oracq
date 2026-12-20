@@ -804,7 +804,7 @@ def unary_weight_preparation(weights: Iterable[float]) -> Operation:
         weights: Weight sequence; entries are non-negative, the sum is positive, and there are at least two entries.
 
     Returns:
-        Operation: A zero-input state preparation on the target register; the prefix state
+        Operation: A zero-input preparation with a zero-width work port. The prefix state
         with the first k bits one and the rest zero has probability proportional to
         ``weights[k]``.
 
@@ -817,7 +817,7 @@ def unary_weight_preparation(weights: Iterable[float]) -> Operation:
     width = len(weights) - 1
     if width < 1:
         raise ValidationError("unary PREP requires at least two weights")
-    b = Builder(_name("unary_prepare", weights), {"target": Bits(width)})
+    b = Builder(_name("unary_prepare", weights), {"target": Bits(width), "work": Bits(0)})
     for bit in range(width):
         remaining = sum(weights[bit:])
         tail = sum(weights[bit + 1 :])
@@ -827,7 +827,9 @@ def unary_weight_preparation(weights: Iterable[float]) -> Operation:
                 b.ry(b["target"][bit], angle)
         else:
             b.ry(b["target"][bit], angle)
-    return annotate(b.finish(), "state_prep_isometry", zero_input=True, encoding="unary_prefix")
+    return annotate(
+        b.finish(), "state_prep_isometry", clean_work=True, zero_input=True, encoding="unary_prefix"
+    )
 
 
 def lcu_filter(walk: Operation, plan: FilterPlan) -> Operation:
@@ -878,12 +880,12 @@ def lcu_filter(walk: Operation, plan: FilterPlan) -> Operation:
             repeat_walk(-plan.offset)
     else:
         repeat_walk(plan.offset)
-    invoke(b, prep, target=clock)
+    invoke(b, prep, target=clock, work=clock[:0])
     for bit in range(clock_width):
         with b.control(clock[bit]):
             repeat_walk(plan.stride)
     with b.adjoint():
-        invoke(b, prep, target=clock)
+        invoke(b, prep, target=clock, work=clock[:0])
     return b.finish()
 
 
@@ -920,12 +922,13 @@ def costa_qlss(
     final_filter = lcu_filter(walks[-1], plan)
     ws = a.signal_qubits + bprep.work_width + 4
     signal_width = ws + len(plan.weights) - 1
-    operands = [("prep", bprep.operation), ("filter", final_filter)]
-    operands += [(f"walk{i}", walk) for i, walk in enumerate(walks)]
+    # Every scheduled walk queries the same A and b. Forward those two
+    # resource families, including through the final coherent filter.
+    resources = resources_for(("a", a.operation), ("b", bprep.operation))
     b = Builder(
         _name("costa_qlss", a.operation, bprep.operation, config, plan),
         {"target": Bits(a.width), "signal": Bits(signal_width)},
-        resources_for(*operands),
+        resources,
         attributes={
             "algorithm": "costa_qlss",
             "input_alpha": a.alpha,
@@ -941,7 +944,7 @@ def costa_qlss(
         },
     )
     bw = b["signal"][a.signal_qubits : a.signal_qubits + bprep.work_width]
-    invoke(b, bprep.operation, "prep", target=b["target"], work=bw)
+    invoke(b, bprep.operation, "b", target=b["target"], work=bw)
     start = a.signal_qubits + bprep.work_width
     a1, a2, a3, a4 = (b["signal"][start + i] for i in range(4))
     # For W(0) = i (2 Pi - I) U_H(0), let v be the clean RHS state.
@@ -954,9 +957,14 @@ def costa_qlss(
     with b.control(a4):
         b.h(a2)
         b.x(a3)
-    for i, walk in enumerate(walks):
-        invoke(b, walk, f"walk{i}", target=b["target"], signal=b["signal"][:ws])
-    invoke(b, final_filter, "filter", target=b["target"], signal=b["signal"])
+    for walk in walks:
+        invoke(b, walk, target=b["target"], signal=b["signal"][:ws])
+    b.call(
+        final_filter,
+        target=b["target"],
+        signal=b["signal"],
+        resources={"walk__" + key: key for key in resources},
+    )
     # At f=1 the solution occupies a1=1 in this A_f convention. Expose
     # the same all-zero success interface as the other StateOracle kernels.
     b.x(a1)
@@ -1162,3 +1170,20 @@ def make_cks_qlss(config: CKSConfig | None = None) -> QLSSSolver:
     return QLSSSolver(
         "cks_chebyshev_basic", "sparse", lambda system: cks_chebyshev(system, config)
     )
+
+
+def make_qsvt_qlss(*, error: float = 0.05) -> QLSSSolver:
+    """Invert a block using the declared lower singular-value bound and QSVT."""
+    from oracq.algorithms.common.qsvt import qsvt_matrix_inversion
+    from oracq.algorithms.common.state_preparation import apply_be_to_state
+    from oracq.algorithms.qode.planning import ErrorBudget
+
+    budget = ErrorBudget(error)
+
+    def kernel(system: BlockSystem) -> StateOracle:
+        inverse = qsvt_matrix_inversion(
+            system.encoding, system.inverse_norm_bound, error=budget.evolution
+        )
+        return apply_be_to_state(inverse, system.rhs)
+
+    return QLSSSolver("qsvt_inverse", "block_encoding", kernel)

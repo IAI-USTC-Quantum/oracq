@@ -8,6 +8,8 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 
 from oracq.algorithms.input_model.block_encoding import lcu, matrix_pauli_encoding
+from oracq.algorithms.input_model.geometry import Discretization
+from oracq.algorithms.input_model.linearization import Block, QHAMPlan
 from oracq.algorithms.input_model.operators import (
     BlockEncoding,
     _name,
@@ -25,8 +27,6 @@ from oracq.algorithms.input_model.oracles import (
     invoke,
     resources_for,
 )
-from oracq.applications.qham.linearization import Block, QHAMPlan
-from oracq.applications.qham.reference import Discretization
 from oracq.infrastructure.builder import Builder
 from oracq.infrastructure.ir import Bits, Ref, ValidationError
 
@@ -142,6 +142,21 @@ class QHAMBindings:
         ).validate(plan)
 
 
+def port_contract(
+    encoding: BlockEncoding, space: Discretization, name: str, arity: int
+) -> BlockEncoding:
+    """Attach the actual PDE and port identity to a generated provider."""
+    op = annotate(
+        encoding.operation,
+        "block_encoding",
+        qham_pde_contract=space.pde.dumps(),
+        qham_port=name,
+        input_rank=arity,
+    )
+    module = replace(op.module, name=_name("port", op, name))
+    return BlockEncoding(replace(op, module=module))
+
+
 def gate_bindings(
     discretization: Discretization,
     initial: Sequence[complex],
@@ -178,7 +193,10 @@ def gate_bindings(
             ]
             for row in range(size)
         ]
-        ports.append((port.name, PortBinding(matrix_pauli_encoding(matrix), port.arity)))
+        encoded = port_contract(
+            matrix_pauli_encoding(matrix), discretization, port.name, port.arity
+        )
+        ports.append((port.name, PortBinding(encoded, port.arity)))
     norm = math.sqrt(sum(abs(v) ** 2 for v in initial))
     prep = (
         gate_state_prep(initial)
@@ -551,14 +569,30 @@ class QHAMInputModel:
             StateOracle: The normalized truncated HAM sum over the first physical block; the physical magnitude still requires the norm recovery information of the chosen protocol, and the module attributes record the plan, logarithmic initial norm, and shift factor.
         """
         from oracq.algorithms.common.state_preparation import select_subspace
+        from oracq.algorithms.qode.ode import QODEProblem, QODESolver
 
-        state = qode(self.generator, self.initial, time)
+        if isinstance(qode, QODESolver):
+            problem = QODEProblem(
+                self.generator,
+                self.initial,
+                dissipative=self.growth_shift > 0,
+                evidence=f"QHAM generator shift {self.growth_shift}",
+            )
+            state = qode.solve(problem, time)
+        else:
+            state = qode(self.generator, self.initial, time)
         physical = select_subspace(state, self.state_width, 0, label="qham_physical_sum")
         return StateOracle(
             annotate(
                 physical.operation,
                 "unitary",
                 algorithm="general_qham",
+                **{
+                    k: v
+                    for k, v in state.operation.module.attributes
+                    if k
+                    in {"evolution_alpha", "warp_norm", "recovery_scale", "recovery_window_valid"}
+                },
                 ham_order=self.plan.order,  # type: ignore[attr-defined]
                 pde_degree=self.plan.pde.degree,  # type: ignore[attr-defined]
                 qham_plan=self.plan.dumps(),  # type: ignore[attr-defined]

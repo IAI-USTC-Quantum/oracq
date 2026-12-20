@@ -43,7 +43,7 @@ API 入口：{obj}`lcu <oracq.algorithms.input_model.block_encoding.lcu>`、{obj
 
 ## 实现要点
 
-`lcu` 是核心组合子：selector 位宽 $\lceil\log_2 L\rceil$，权重 $\sqrt{\lvert c_j\rvert \alpha_j / \alpha}$ 经 {obj}`gate_state_prep <oracq.algorithms.input_model.oracles.gate_state_prep>` 制备，各项在自己的信号分区上受控调用，末尾逆制备；`operators.py` 的二元 `linear_combination` 是单 selector 的同构特例，两者共同覆盖组合语义。{obj}`pad_signal <oracq.algorithms.input_model.block_encoding.pad_signal>` 只允许放大信号空间（拒绝缩小），供同签名晚绑定。{obj}`projector <oracq.algorithms.input_model.block_encoding.projector>` / {obj}`truncated_shift <oracq.algorithms.input_model.block_encoding.truncated_shift>` 构造布尔嵌入的 $\alpha = 1$ BE，供 `direct_sum` 等结构化组装；`reflect_zero` 实现信号零态的正/负反射，是行走类算子的共享构件。
+低位选择寄存器宽 $\lceil\log_2 L\rceil$，其余信号宽度取所有分支的最大值。带相位修正的 SELECT 前后分别执行权重 $\sqrt{|c_j|\alpha_j/\alpha}$ 的制备和逆制备。`linear_combination` 调用同一套 LCU。连续区间的 `projector` 与 `truncated_shift` 使用线性借位链。乘积和张量积使用独立信号段。
 
 适用边界：所有组合只保证角块语义与 alpha 演算，不检查输入 BE 的数学声明；`be_alpha` 必须是有限正数，非法值（0、负数、`True`、inf）在构造期拒绝。
 

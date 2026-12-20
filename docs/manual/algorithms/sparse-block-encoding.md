@@ -31,7 +31,7 @@ Returns a {obj}`BlockEncoding <oracq.algorithms.input_model.operators.BlockEncod
 | `self_adjoint_extension` | `True` (a precondition of the Chebyshev walk) |
 | `correctness` | `"pending"` |
 
-Auxiliary entry points: `magnitude_rotation(fmt, amax)` (an explicit gate implementation for value widths ≤ 12 bits; wider values return a declaration pending binding that carries an `amplitude_contract` attribute), {obj}`prefix_state(width, count) <oracq.algorithms.input_model.sparse.prefix_state>` (uniform prefix superposition), {obj}`compare_words(width, kind) <oracq.algorithms.input_model.sparse.compare_words>` (eq/lt Boolean network, cached and reused), and {obj}`chebyshev_block(a, degree) <oracq.algorithms.input_model.sparse.chebyshev_block>` (see below). The old entry point {obj}`sparse_block_encoding <oracq.algorithms.input_model.sparse.sparse_block_encoding>` is marked legacy (`legacy_input_model=True`, `matrix_contract` declared as "legacy transduction unspecified"); it serves only the old catalog descriptions and is not a general sparse input adapter.
+`magnitude_rotation(fmt, amax, angle_bits=None)` uses an explicit table through eight bits. Wider words or an explicit angle width select a reversible fixed-point network. It computes a binary angle through repeated squaring and Gray-code conversion, applies bit-controlled rotations and uncomputes its locals.
 
 ## Implementation notes
 
@@ -39,7 +39,7 @@ Register layout: `target = Bits(n)`, `signal = Bits(n+2)`; `signal[:n]` is neigh
 
 `chebyshev_block(a, degree)`: requires the input BE to explicitly declare `self_adjoint_extension` (an ordinary BE does not suffice to guarantee Chebyshev semantics); {obj}`Repeat(degree) <oracq.infrastructure.ir.Repeat>` alternates "reflection about the signal-zero state + a call to a" and returns a walk power with `be_alpha = 1.0` and `argument_scale = a.alpha` whose zero-signal block implements $T_k(A/\alpha)$.
 
-Applicability boundary: real Hermitian with a nonnegative diagonal only; a general matrix must first go through an explicit Hermitian dilation. For value widths above 12 bits the amplitude transduction is an open declaration, and the program is not executable before binding.
+The symmetric construction requires a real Hermitian input with nonnegative diagonal. Use Hermitian dilation for general matrices or the separate row and column neighborhoods of `SparseGraphMesh` for a real sparse block.
 
 ## Validation approach
 
@@ -51,7 +51,7 @@ Category C2 (approximately continuous semantics; the acceptance criteria are in 
 
 ## Known gaps and planned stages
 
-No known gaps, stage V1 (the gap column of the `sparse.py` / `block_encoding.py` rows in the validation coverage matrix is empty). The sign phase convention and the alpha conversion already have small-instance witnesses; amplitude transduction for large word lengths is kept as an explicit declaration pending binding, and its quantization error bound has no separately listed witness.
+The wide rotation has a finite angle error. `tests/core/test_scientific_solvers.py` checks signed 13-bit inputs, including exact zero. The user must still justify the magnitude bound.
 
 ## Related links
 

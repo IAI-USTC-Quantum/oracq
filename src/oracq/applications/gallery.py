@@ -22,6 +22,7 @@ from oracq.algorithms.common.fourier import fourier_add, qft
 from oracq.algorithms.common.hamiltonian import PauliHamiltonian, hamiltonian_simulation
 from oracq.algorithms.common.search import amplify_success, grover
 from oracq.algorithms.common.walks import cycle_walk
+from oracq.algorithms.input_model.interfaces import UnitaryView
 from oracq.algorithms.input_model.oracles import (
     StateOracle,
     abstract_database,
@@ -123,13 +124,13 @@ def algorithm_gallery() -> tuple[GalleryCase, ...]:
     add(
         "hadamard_real",
         "estimation",
-        hadamard_test(phase, basis_state(1, 1)),
+        hadamard_test(UnitaryView(phase), basis_state(1, 1)),
         "the Z expectation of probe is 0",
     )
     add(
         "hadamard_imag",
         "estimation",
-        hadamard_test(phase, basis_state(1, 1), component="imag"),
+        hadamard_test(UnitaryView(phase), basis_state(1, 1), component="imag"),
         "the Z expectation of probe is 1",
     )
     add(

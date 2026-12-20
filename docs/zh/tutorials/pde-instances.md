@@ -63,7 +63,7 @@ print(results.physical_values())
 | --- | --- | --- |
 | `UniformInput(value)` | 物理节点和场上的常数振幅 | 自动计算 |
 | `ArrayInput(values, encoding="gates")` | 实数或复数样本的门制备 | 自动计算 |
-| `ArrayInput(values, encoding="qram")` | 非负实数样本的量化旋转树制备 | 角度量化前计算 |
+| `ArrayInput(values, encoding="qram")` | 带符号或复数样本的量化旋转树制备 | 角度量化前计算 |
 | `QRAMInput(bank, config)` | 已存储的旋转树角度字，支持基地址偏移 | 显式提供 |
 | `OracleInput(preparation, norm, qrams=...)` | 已有的可逆振幅制备 oracle | 显式提供 |
 
@@ -105,10 +105,7 @@ assert abs(state.amplitudes[(1, 0)] - 1 / math.sqrt(2)) < 1e-12
 周期网格坐标覆盖 `[0, 10)`，间距为 `1`；
 零 Dirichlet 网格使用内部节点，间距为 `(stop-start)/(points+1)`。
 
-二次幂大小的周期网格使用移位线路。
-其他大小和零 Dirichlet 边界当前使用最多五位空间寄存器的 Pauli 展开。
-这支持十个点，但不是高效的大规模网格实现；仅展开空间导数算子，
-不展开整个非线性端口或提升矩阵。应用可以实现 `PDEGrid`，直接提供更大网格的编码。
+差分线路使用带区间控制的移位。非二次幂网格可通过可逆求余定位各轴，补齐部分的矩阵元为零。多维、混合边界和稀疏网格见[科学计算输入](../manual/scientific-inputs.md)。
 
 无结构网格需要先选择几何离散方法和边界处理，再存储**离散导数算子**。
 只有坐标或连接关系还不能确定算子。内置布局将实矩阵存为角度银行，支持非对称算子：
@@ -151,13 +148,12 @@ QHAM 要求各多线性端口提供可逆、可控的块编码，
 字符串预设目前支持 `burgers` 和 `heat`。
 使用 `QHAMConfig(linear_solver=...)` 可独立选择已有的三参数 QODE 函数。
 该函数的 Hermitian 或耗散性要求仍然适用；实例不会隐式平移生成元。
-此类函数不会自动向实例提供幅值恢复信息，所以 `physical_values()` 报错，
-条件振幅读出仍然可用。
+实例根据求解器声明的 `evolution_alpha` 和恢复因子计算幅值。缺少这些信息时只能读取条件态。
 
 其他 PDE 算法实现 `PDEMethod.prepare(problem) -> PreparedPDE`，
 自行定义网格限制、oracle 适配、输入合同报告和数学承诺。
 把算法对象传给 `qpde_solve` 即可共用缓存生命周期、RIR 导出、资源估计、后端执行和物理读出。
-QHAM 当前是唯一内置的具名 PDE 方法。
+内置方法包括 `qham`、`linear` 和 `carleman`。
 
 `clifford+t+qram` 估计包含七 T 的 Toffoli 分解；
 `toffoli+clifford+t+qram` 则将 Toffoli 保留为单独基本门。

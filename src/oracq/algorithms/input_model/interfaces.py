@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from inspect import signature
 from typing import TYPE_CHECKING, Protocol, TypeVar, runtime_checkable
 
@@ -12,6 +13,8 @@ from oracq.algorithms.input_model.contracts import (
     fail,
     require_instance,
 )
+from oracq.infrastructure.builder import Builder, Operation
+from oracq.infrastructure.ir import ValidationError
 
 if TYPE_CHECKING:
     from oracq.algorithms.input_model.operators import BlockEncoding
@@ -21,7 +24,6 @@ if TYPE_CHECKING:
         StatePreparation,
         XorDatabase,
     )
-    from oracq.infrastructure.builder import Operation
 
 
 @runtime_checkable
@@ -111,9 +113,21 @@ def _view(value: object, method_name: str, cls: type[_View]) -> _View:
         return value
     method = getattr(value, method_name, None)
     if method is None:
-        fail("INPUT_PROTOCOL", method_name, "provider method", type(value).__name__, "missing access method")
+        fail(
+            "INPUT_PROTOCOL",
+            method_name,
+            "provider method",
+            type(value).__name__,
+            "missing access method",
+        )
     if not callable(method):
-        fail("INPUT_CALLABLE", method_name, "callable", type(method).__name__, "access attribute is not callable")
+        fail(
+            "INPUT_CALLABLE",
+            method_name,
+            "callable",
+            type(method).__name__,
+            "access attribute is not callable",
+        )
     try:
         parameters = signature(method)
     except (TypeError, ValueError):
@@ -125,14 +139,21 @@ def _view(value: object, method_name: str, cls: type[_View]) -> _View:
         except TypeError as exc:
             from oracq.algorithms.input_model.contracts import ContractIssue
 
-            raise ContractError((ContractIssue(
-                "INPUT_SIGNATURE", method_name, "zero-argument call", str(parameters),
-                "access method must support a zero-argument call",
-            ),)) from exc
+            raise ContractError(
+                (
+                    ContractIssue(
+                        "INPUT_SIGNATURE",
+                        method_name,
+                        "zero-argument call",
+                        str(parameters),
+                        "access method must support a zero-argument call",
+                    ),
+                )
+            ) from exc
     return require_instance(method(), cls, method_name + ".output")
 
 
-def as_state_preparation(value: StatePreparationProtocol) -> StatePreparation:
+def as_state_preparation(value: StatePreparationProtocol | Operation) -> StatePreparation:
     """Convert a protocol-satisfying input into a ``StatePreparation``.
 
     Args:
@@ -147,6 +168,11 @@ def as_state_preparation(value: StatePreparationProtocol) -> StatePreparation:
     """
     from oracq.algorithms.input_model.oracles import StatePreparation
 
+    if (
+        isinstance(value, Operation)
+        and dict(value.module.attributes).get("oracle_paradigm") == "state_prep_isometry"
+    ):
+        return StatePreparation(value)
     return _view(value, "state_preparation", StatePreparation)
 
 
@@ -183,7 +209,7 @@ def checked_state_preparation(
     return result
 
 
-def as_block_encoding(value: BlockEncodingProtocol) -> BlockEncoding:
+def as_block_encoding(value: BlockEncodingProtocol | Operation) -> BlockEncoding:
     """Convert a protocol-satisfying input into a ``BlockEncoding``.
 
     Args:
@@ -198,6 +224,11 @@ def as_block_encoding(value: BlockEncodingProtocol) -> BlockEncoding:
     """
     from oracq.algorithms.input_model.operators import BlockEncoding
 
+    if (
+        isinstance(value, Operation)
+        and dict(value.module.attributes).get("oracle_paradigm") == "block_encoding"
+    ):
+        return BlockEncoding(value)
     return _view(value, "block_encoding", BlockEncoding)
 
 
@@ -287,3 +318,58 @@ def operator_state_contract(
         ),
         same_width=((matrix, state),),
     )
+
+
+@dataclass(frozen=True)
+class UnitaryView:
+    """Opt in to full-register unitary, state preparation and trivial block views."""
+
+    operation: Operation
+
+    def __post_init__(self) -> None:
+        from oracq.infrastructure.linking import uses_store
+
+        attrs = dict(self.operation.module.attributes)
+        program = self.operation.program()
+        program.require_static()
+        if attrs.get("oracle_paradigm", "unitary") != "unitary" or uses_store(program):
+            raise ValidationError(
+                "full unitary view requires a reversible, untyped or unitary operation"
+            )
+
+    def unitary(self) -> Operation:
+        """Full-register unitary action of the RIR operation; does not claim any target matrix is itself unitary.
+
+        Returns:
+            Operation: returns itself unchanged; an RIR operation is itself unitary evolution on the full register space.
+        """
+        return self.operation
+
+    def state_preparation(self) -> StatePreparation:
+        """Prepare U|0> with the full public register space as target.
+
+        Returns:
+            StatePreparation: state preparation object obtained by wrapping this operation via ``from_unitary``.
+        """
+        from oracq.algorithms.input_model.oracles import StatePreparation
+
+        return StatePreparation.from_unitary(self.operation)
+
+    def block_encoding(self) -> BlockEncoding:
+        """Trivial alpha=1, zero-signal block encoding of the full unitary itself; keeps the original module calls.
+
+        Returns:
+            BlockEncoding: trivial block encoding with scaling factor 1.0 and a zero-width signal register.
+        """
+        from oracq.algorithms.input_model.operators import _name, block_encoding
+        from oracq.algorithms.input_model.oracles import invoke, resources_for
+        from oracq.infrastructure.ir import Bits
+
+        prep = self.state_preparation()
+        b = Builder(
+            _name("unitary_as_be", self.operation),
+            {"target": Bits(prep.width), "signal": Bits(0)},
+            resources_for(("unitary", prep.operation)),
+        )
+        invoke(b, prep.operation, "unitary", target=b["target"], work=b["signal"])
+        return block_encoding(b.finish(), alpha=1.0)

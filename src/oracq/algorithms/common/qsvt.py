@@ -456,6 +456,7 @@ def qsp_phases(
     coeffs: Iterable[float],
     imag: Iterable[float] | None = None,
     *,
+    tolerance: float = _STRIP_TOL,
     synthesizer: PhaseSynthesizer | None = None,
 ) -> tuple[float, ...]:
     """Synthesize a QSP phase sequence from a real-coefficient target polynomial, in
@@ -481,29 +482,36 @@ def qsp_phases(
     Args:
         coeffs: Ascending real coefficients of the target real part f, constant term first.
         imag: Ascending real coefficients of the imaginary completion h; omit for a purely real target.
+        tolerance: Maximum absolute residual on the numerical round-trip grid.
         synthesizer: Optional replacement for the bundled synthesis route.
 
     Returns:
         tuple[float, ...]: QSP phase sequence in time order, with length equal to the target degree plus one.
     """
+    if type(tolerance) not in (int, float) or not 0 < tolerance < 1:
+        raise ValidationError("phase synthesis tolerance must be in (0, 1)")
     f = _check_real_poly(coeffs, "target polynomial")
     d = _deg(f)
     if synthesizer is None and d > _MAX_DEGREE:
         raise ValidationError(f"Target polynomial degree exceeds the synthesis limit {_MAX_DEGREE}")
-    if d == 0:
-        if abs(abs(f[0]) - 1.0) > 1e-9:
-            raise ValidationError("A degree-zero target must be a unit-modulus constant")
-        return (cmath.phase(f[0]),)
-    _check_parity(f, d, "target polynomial")
     h = _check_real_poly(imag, "imaginary completion") if imag is not None else (0.0,)
+    if d == 0:
+        target = complex(f[0], h[0])
+        phase = cmath.phase(target)
+        if len(h) != 1 or abs(cmath.exp(1j * phase) - target) > min(1e-9, tolerance):
+            raise ValidationError("A degree-zero target must be a unit-modulus constant")
+        return (phase,)
+    _check_parity(f, d, "target polynomial")
     if _trim(h) != (0.0,):
         if _deg(h) > d:
-            raise ValidationError("The imaginary completion degree must not exceed the target"
-                                  " degree")
+            raise ValidationError(
+                "The imaginary completion degree must not exceed the target degree"
+            )
         _check_parity(h + (0.0,) * (d + 1 - len(h)), d, "imaginary completion")
     if _sup_norm(f) > 1.0 + 1e-6 and imag is None:
-        raise ValidationError("The target polynomial exceeds the upper bound 1 on the interval"
-                              " from −1 to 1")
+        raise ValidationError(
+            "The target polynomial exceeds the upper bound 1 on the interval from −1 to 1"
+        )
     if synthesizer is not None and imag is None:
         # Free-completion mode: only the real part is pinned; the complementary
         # polynomial is the synthesizer's choice, so the saturation and
@@ -514,30 +522,40 @@ def qsp_phases(
         bound = max(abs(complex(_eval(f, x), _eval(h, x))) for x in _grid())
         if bound > 1.0 + 1e-6:
             raise ValidationError("P = f + i·h leaves the unit disk on the interval from −1 to 1")
-        sat = max(abs(_eval(f, 1.0).real ** 2 + _eval(h, 1.0).real ** 2 - 1.0),
-                  abs(_eval(f, -1.0).real ** 2 + _eval(h, -1.0).real ** 2 - 1.0))
+        sat = max(
+            abs(_eval(f, 1.0).real ** 2 + _eval(h, 1.0).real ** 2 - 1.0),
+            abs(_eval(f, -1.0).real ** 2 + _eval(h, -1.0).real ** 2 - 1.0),
+        )
         if sat > 1e-6:
-            raise ValidationError("Endpoints are not saturated: f and h must satisfy the saturation"
-                                  " identity at x = 1 and x = -1; provide an imaginary completion")
+            raise ValidationError(
+                "Endpoints are not saturated: f and h must satisfy the saturation"
+                " identity at x = 1 and x = -1; provide an imaginary completion"
+            )
         dpoly = _trim(_sub((1.0,), _add(_mul(f, f), _mul(h, h))))
         rpoly = _div_1mx2(dpoly)
         if min((_eval(rpoly, x).real for x in _grid()), default=0.0) < -1e-9:
-            raise ValidationError("The complementary polynomial R takes negative values on the"
-                                  " interval from −1 to 1, so no spectral decomposition exists")
+            raise ValidationError(
+                "The complementary polynomial R takes negative values on the"
+                " interval from −1 to 1, so no spectral decomposition exists"
+            )
         ppoly = _add(f, tuple(1j * v for v in h))
         if synthesizer is None:
             q = _q_from_roots(rpoly, d)
             if q is None:
-                raise ValidationError("The parity of the complementary polynomial spectral factor"
-                                      " contradicts the degree requirement")
+                raise ValidationError(
+                    "The parity of the complementary polynomial spectral factor"
+                    " contradicts the degree requirement"
+                )
             phases = _strip(ppoly, q, d)
         else:
             phases = _call_synthesizer(synthesizer, f, h, d)
         err = max(abs(qsp_response(x, phases) - _eval(ppoly, x)) for x in _grid(512))
-    if err > _STRIP_TOL:
-        raise ValidationError(f"Phase synthesis round-trip self-check failed with error {err:.2e}:"
-                              " degree too high, ill-conditioned complementary polynomial, or"
-                              " numerically unreliable coefficient evaluation")
+    if not math.isfinite(err) or err > tolerance:
+        raise ValidationError(
+            f"Phase synthesis round-trip self-check failed with error {err:.2e}:"
+            " degree too high, ill-conditioned complementary polynomial, or"
+            " numerically unreliable coefficient evaluation"
+        )
     return phases
 
 
@@ -549,9 +567,7 @@ def qsp_phases(
 
 def _wrap_qsvt_be(a: BlockEncoding, phases: Iterable[float]) -> BlockEncoding:
     """Assemble the QSVT operation from the phase sequence and wrap it as a block encoding."""
-    return BlockEncoding(
-        annotate(qsvt_sequence(a, phases), "block_encoding", be_alpha=1.0)
-    )
+    return BlockEncoding(annotate(qsvt_sequence(a, phases), "block_encoding", be_alpha=1.0))
 
 
 def _real_qsvt_be(a: BlockEncoding, phases: Iterable[float]) -> BlockEncoding:
@@ -580,6 +596,7 @@ def _synthesize_with_imag(
     imag_candidates: Iterable[Iterable[float]],
     label: str,
     *,
+    tolerance: float = _STRIP_TOL,
     synthesizer: PhaseSynthesizer | None = None,
 ) -> tuple[float, ...]:
     """Try the imaginary completion candidates in turn; raise ValidationError when all fail.
@@ -588,15 +605,18 @@ def _synthesize_with_imag(
     scaffolding for the bundled route only, and the synthesizer is asked to pin
     the real part with a completion of its own choice.
     """
+    if len(f) == 1:
+        return (math.acos(f[0]),)
     if synthesizer is not None:
-        return qsp_phases(f, synthesizer=synthesizer)
+        return qsp_phases(f, synthesizer=synthesizer, tolerance=tolerance)
     for h in imag_candidates:
         try:
-            return qsp_phases(f, imag=h)
+            return qsp_phases(f, imag=h, tolerance=tolerance)
         except ValidationError:
             continue
-    raise ValidationError(f"Imaginary completion failed for {label}: reduce the target degree"
-                          " or relax the parameters")
+    raise ValidationError(
+        f"Imaginary completion failed for {label}: reduce the target degree or relax the parameters"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -622,7 +642,7 @@ def qsvt_matrix_inversion(
 
     Args:
         a: Block encoding of the matrix A to invert.
-        kappa: Condition number κ, a finite number not less than 1.
+        kappa: A promised bound κ ≥ 1 such that σ_min(A/α) ≥ 1/κ.
         error: Relative approximation error, in (0,1).
         synthesizer: Optional replacement for the bundled QSP phase synthesis route;
             when given, the bundled route's degree limit does not apply.
@@ -636,14 +656,24 @@ def qsvt_matrix_inversion(
         raise ValidationError("The condition number κ must be a finite number not less than 1")
     if not (0 < error < 1):
         raise ValidationError("The approximation error must lie strictly between 0 and 1")
+    if error < 1e-15:
+        raise ValidationError("requested accuracy is below the phase synthesis precision")
+    # Reserve a nonzero residual even when the exact polynomial reaches
+    # the requested tolerance at the lower end of the singular-value band.
     if kappa == 1:
-        b = 1
+        b, truncation = 1, 0.0
     else:
-        b = max(1, math.ceil(math.log(1 / error) / -math.log(1 - 1 / kappa**2)))
+        rate = math.log1p(-((1 / kappa) ** 2))
+        if not rate or 1024 * rate > math.log(0.999 * error):
+            raise ValidationError("required inverse degree exceeds the monomial synthesis limit")
+        b = max(1, math.ceil(math.log(0.999 * error) / rate))
+        truncation = math.exp(b * rate)
     d = 2 * b - 1
     if d > _MAX_DEGREE and synthesizer is None:
-        raise ValidationError(f"κ={kappa} requires degree {d} which exceeds the synthesis limit"
-                              f" {_MAX_DEGREE}; please relax error")
+        raise ValidationError(
+            f"κ={kappa} requires degree {d} which exceeds the synthesis limit"
+            f" {_MAX_DEGREE}; please relax error"
+        )
     f = tuple(
         ((-1.0) ** m) * math.comb(b, m + 1) if i % 2 == 1 else 0.0
         for i in range(d + 1)
@@ -654,17 +684,29 @@ def qsvt_matrix_inversion(
     c_scale = 1.0 / (3.0 * norm)
     f = cast("tuple[float, ...]", _scale(c_scale, f))
     sat = math.sqrt(max(0.0, 1.0 - _eval(f, 1.0).real ** 2))
+    residual = min(_STRIP_TOL, c_scale * (error - truncation) / 2)
     phases = _synthesize_with_imag(
-        f, [(0.0, sat)], "matrix inversion polynomial", synthesizer=synthesizer
+        f, [(0.0, sat)], "matrix inversion polynomial", synthesizer=synthesizer, tolerance=residual
     )
-    be = _real_qsvt_be(a, phases)
+    # Check against the rational function itself, including both endpoints.
+    # This also detects loss of precision in high-degree monomial coefficients.
+    for x in (1 / kappa, 1.0, *[x for x in _grid(512) if x >= 1 / kappa]):
+        if not abs(x * qsp_response(x, phases).real / c_scale - 1) <= error:
+            raise ValidationError("inverse phase sequence exceeds the requested relative error")
+    from oracq.algorithms.input_model.block_encoding import adjoint_be
+    from oracq.algorithms.input_model.operators import block_encoding
+
+    be = adjoint_be(_real_qsvt_be(a, phases))
     return _finish(
-        be,
+        block_encoding(be.operation, 1 / (c_scale * a.alpha)),
         "qsvt_matrix_inversion",
         kappa=float(kappa),
         error=float(error),
         qsp_degree=d,
         inverse_scale=c_scale * a.alpha,
+        block_error=error * kappa / a.alpha,
+        truncation_error=truncation,
+        phase_tolerance=residual,
     )
 
 
@@ -708,7 +750,9 @@ def eigenstate_filter(
     if center != 0.0:
         if not math.isfinite(center) or abs(center) >= 1:
             raise ValidationError("The filter center must lie strictly between −1 and 1")
-        shifted = linear_combination(1.0, a, -complex(center), identity(a.width))
+        shifted = linear_combination(1.0, a, -center * a.alpha, identity(a.width))
+    original_gap = gap
+    gap /= 1 + abs(center)
     r = (1 + gap**2) / (1 - gap**2)
     norm_d = math.cosh(degree * math.acosh(r))  # T_d(r)
     u = (-1.0 - 2 * gap**2 / (1 - gap**2), 0.0, 2.0 / (1 - gap**2))  # g(x²)
@@ -720,13 +764,17 @@ def eigenstate_filter(
     f = cast("tuple[float, ...]", _scale(1.0 / norm_d, t1 if degree >= 1 else t0))
     sat = math.sqrt(max(0.0, 1.0 - _eval(f, 1.0).real ** 2))
     phases = _synthesize_with_imag(
-        f, [(0.0, 0.0, sat)], "eigenstate filter polynomial", synthesizer=synthesizer
+        f,
+        [(0.0,) * m + (sat,) for m in range(2, d2 + 1, 2)],
+        "eigenstate filter polynomial",
+        synthesizer=synthesizer,
     )
     be = _real_qsvt_be(shifted, phases)
     return _finish(
         be,
         "eigenstate_filter",
-        gap=float(gap),
+        gap=float(original_gap),
+        normalized_gap=gap,
         filter_degree=degree,
         center=float(center),
         qsp_degree=d2,
@@ -753,11 +801,18 @@ def _jacobi_anger(
     odd-branch sin coefficients, and the truncation degree K."""
     bound = int(math.ceil(abs(t))) + 8 * int(math.ceil(math.log10(4 / error))) + 8
     kmax = bound if cap is None else min(cap, bound)
-    js = [_bessel_j(k, abs(t)) for k in range(kmax + 2)]
-    suffix = [0.0] * (kmax + 3)
-    for j in range(kmax + 1, -1, -1):
-        suffix[j] = suffix[j + 1] + 2.0 * abs(js[j])
-    k = next((j for j in range(kmax + 1) if 2 * suffix[j + 1] <= error / 4), kmax)
+    # |J_j(t)| <= (|t|/2)^j / j!. Bound the entire omitted tail.
+    half = abs(t) / 2
+    for k in range(1, kmax + 1):
+        ratio = half / (k + 2)
+        if ratio < 1 and (
+            (k + 1) * math.log(half) - math.lgamma(k + 2)
+            <= math.log(error / 8) + math.log1p(-ratio)
+        ):
+            break
+    else:
+        raise ValidationError("Jacobi–Anger degree limit exceeded, split the evolution time")
+    js = [_bessel_j(j, abs(t)) for j in range(k + 1)]
     sign = 1.0 if t >= 0 else -1.0
     fc = [0.0] * (k + 1)
     fs = [0.0] * (k + 1)
@@ -806,6 +861,20 @@ def qsvt_hamiltonian_simulation(
         raise ValidationError("The evolution time t must be a nonzero finite real number")
     if not (0 < error < 1):
         raise ValidationError("The approximation error must lie strictly between 0 and 1")
+    if abs(t) <= min(1e-12, error / 2):
+        # The scaled Hermitian block has norm at most one. In this regime
+        # the identity is within budget and the odd polynomial rounds to zero.
+        return _finish(
+            identity(a.width),
+            "qsvt_hamiltonian_simulation",
+            time=float(t),
+            error=float(error),
+            qsp_degree=0,
+            sim_scale=1.0,
+            block_error=abs(t),
+        )
+    if error < 1e-15:
+        raise ValidationError("requested accuracy is below the phase synthesis precision")
     fc, fs, k = _jacobi_anger(t, error, None if synthesizer is not None else _MAX_DEGREE)
     s = 1.5 * max(_sup_norm(fc), _sup_norm(fs), 1e-3)
     fc, fs = (
@@ -822,8 +891,7 @@ def qsvt_hamiltonian_simulation(
         a1 = math.sqrt(max(0.0, 1.0 - _eval(fc, 1.0).real ** 2))
         for m in range(1, dc // 2 + 1):
             yield tuple(
-                (a0 if i == 0 else 0.0) + ((a1 - a0) if i == 2 * m else 0.0)
-                for i in range(dc + 1)
+                (a0 if i == 0 else 0.0) + ((a1 - a0) if i == 2 * m else 0.0) for i in range(dc + 1)
             )
 
     def sin_imags() -> Iterator[tuple[float, ...]]:
@@ -833,21 +901,36 @@ def qsvt_hamiltonian_simulation(
             yield tuple(a1 * (1.0 if i == 2 * m + 1 else 0.0) for i in range(ds + 1))
 
     phases_c = _synthesize_with_imag(
-        fc, cos_imags(), "Hamiltonian simulation cos branch", synthesizer=synthesizer
+        fc,
+        cos_imags(),
+        "Hamiltonian simulation cos branch",
+        synthesizer=synthesizer,
+        tolerance=min(_STRIP_TOL, error / (4 * s)),
     )
     phases_s = _synthesize_with_imag(
-        fs, sin_imags(), "Hamiltonian simulation sin branch", synthesizer=synthesizer
+        fs,
+        sin_imags(),
+        "Hamiltonian simulation sin branch",
+        synthesizer=synthesizer,
+        tolerance=min(_STRIP_TOL, error / (4 * s)),
     )
+    for x in _grid(512):
+        value = s * complex(qsp_response(x, phases_c).real, qsp_response(x, phases_s).real)
+        if not abs(value - cmath.exp(1j * t * x)) <= error:
+            raise ValidationError("Hamiltonian phase sequence exceeds the requested error")
     uc = _real_qsvt_be(a, phases_c)
     us = _real_qsvt_be(a, phases_s)
+    from oracq.algorithms.input_model.operators import block_encoding
+
     be = linear_combination(1.0, uc, 1j, us)
     return _finish(
-        be,
+        block_encoding(be.operation, 2 * s),
         "qsvt_hamiltonian_simulation",
         time=float(t),
         error=float(error),
         qsp_degree=k,
         sim_scale=2.0 * s,
+        block_error=float(error),
     )
 
 

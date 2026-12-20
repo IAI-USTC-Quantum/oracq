@@ -1,7 +1,7 @@
 oracq 包总览
 ==================
 
-根包 ``oracq`` 汇总导出公开 API（共 169 个名字）。
+根包 ``oracq`` 汇总导出公开 API（共 203 个名字）。
 名字按定义模块分组；模块标题链接到对应 API 页，成员链接到模块页内的完整说明。
 
 基础设施 API
@@ -82,6 +82,9 @@ oracq 包总览
 :doc:`编译器验证 <infrastructure/verification>`
     ``oracq.infrastructure.verification`` —— :obj:`CompilerVerifier <oracq.infrastructure.verification.CompilerVerifier>`、:obj:`VerificationReport <oracq.infrastructure.verification.VerificationReport>`
 
+:doc:`静态验证器门分解 <infrastructure/verifier>`
+    ``oracq.infrastructure.verifier`` —— :obj:`verifier_program <oracq.infrastructure.verifier.verifier_program>`
+
 算法 API
 ------------
 
@@ -94,17 +97,32 @@ oracq 包总览
 :doc:`算法契约与报告 <algorithms/input_model/contracts>`
     ``oracq.algorithms.input_model.contracts`` —— :obj:`AlgorithmContract <oracq.algorithms.input_model.contracts.AlgorithmContract>`、:obj:`ResolvedInputs <oracq.algorithms.input_model.contracts.ResolvedInputs>`、:obj:`ContractError <oracq.algorithms.input_model.contracts.ContractError>`、:obj:`ContractIssue <oracq.algorithms.input_model.contracts.ContractIssue>`、:obj:`ContractReport <oracq.algorithms.input_model.contracts.ContractReport>`、:obj:`InputRequirement <oracq.algorithms.input_model.contracts.InputRequirement>`、:obj:`OracleCapabilities <oracq.algorithms.input_model.contracts.OracleCapabilities>`、:obj:`OracleSpec <oracq.algorithms.input_model.contracts.OracleSpec>`、:obj:`ProtocolContract <oracq.algorithms.input_model.contracts.ProtocolContract>`、:obj:`describe_oracle <oracq.algorithms.input_model.contracts.describe_oracle>`、:obj:`requires <oracq.algorithms.input_model.contracts.requires>`
 
+:doc:`网格场预言机 <algorithms/input_model/fields>`
+    ``oracq.algorithms.input_model.fields`` —— :obj:`FieldOracleInput <oracq.algorithms.input_model.fields.FieldOracleInput>`
+
+:doc:`空间网格与参考离散化 <algorithms/input_model/geometry>`
+    ``oracq.algorithms.input_model.geometry`` —— :obj:`Boundary <oracq.algorithms.input_model.geometry.Boundary>`、:obj:`CartesianGridND <oracq.algorithms.input_model.geometry.CartesianGridND>`、:obj:`SpatialMesh <oracq.algorithms.input_model.geometry.SpatialMesh>`
+
+:doc:`稀疏图网格 <algorithms/input_model/graph_mesh>`
+    ``oracq.algorithms.input_model.graph_mesh`` —— :obj:`CSR <oracq.algorithms.input_model.graph_mesh.CSR>`、:obj:`SparseGraphMesh <oracq.algorithms.input_model.graph_mesh.SparseGraphMesh>`
+
 :doc:`initial <algorithms/input_model/initial>`
     ``oracq.algorithms.input_model.initial`` —— :obj:`ArrayInput <oracq.algorithms.input_model.initial.ArrayInput>`、:obj:`InitialInput <oracq.algorithms.input_model.initial.InitialInput>`、:obj:`OracleInput <oracq.algorithms.input_model.initial.OracleInput>`、:obj:`PreparedInitial <oracq.algorithms.input_model.initial.PreparedInitial>`、:obj:`QRAMInput <oracq.algorithms.input_model.initial.QRAMInput>`、:obj:`QRAMInputConfig <oracq.algorithms.input_model.initial.QRAMInputConfig>`、:obj:`UniformInput <oracq.algorithms.input_model.initial.UniformInput>`
 
+:doc:`算法结构协议 <algorithms/input_model/interfaces>`
+    ``oracq.algorithms.input_model.interfaces`` —— :obj:`UnitaryView <oracq.algorithms.input_model.interfaces.UnitaryView>`
+
+:doc:`科学计算输入契约与证据 <algorithms/input_model/manifest>`
+    ``oracq.algorithms.input_model.manifest`` —— :obj:`ContractManifest <oracq.algorithms.input_model.manifest.ContractManifest>`、:obj:`Evidence <oracq.algorithms.input_model.manifest.Evidence>`、:obj:`EvidenceTier <oracq.algorithms.input_model.manifest.EvidenceTier>`、:obj:`ExactConstant <oracq.algorithms.input_model.manifest.ExactConstant>`、:obj:`restore_view <oracq.algorithms.input_model.manifest.restore_view>`、:obj:`BlockEncodingContract <oracq.algorithms.input_model.manifest.BlockEncodingContract>`、:obj:`StatePrepContract <oracq.algorithms.input_model.manifest.StatePrepContract>`、:obj:`ReversibleOracle <oracq.algorithms.input_model.manifest.ReversibleOracle>`、:obj:`ReversibleOracleContract <oracq.algorithms.input_model.manifest.ReversibleOracleContract>`、:obj:`UnitaryContract <oracq.algorithms.input_model.manifest.UnitaryContract>`、:obj:`MemoryBankContract <oracq.algorithms.input_model.manifest.MemoryBankContract>`
+
 :doc:`QODE 组装接口 <algorithms/input_model/ode>`
-    ``oracq.algorithms.input_model.ode`` —— :obj:`GeneratorInput <oracq.algorithms.input_model.ode.GeneratorInput>`、:obj:`MatrixInput <oracq.algorithms.input_model.ode.MatrixInput>`、:obj:`ODELayout <oracq.algorithms.input_model.ode.ODELayout>`、:obj:`ODEProblem <oracq.algorithms.input_model.ode.ODEProblem>`、:obj:`OracleGeneratorInput <oracq.algorithms.input_model.ode.OracleGeneratorInput>`、:obj:`PreparedGenerator <oracq.algorithms.input_model.ode.PreparedGenerator>`、:obj:`QRAMMatrixConfig <oracq.algorithms.input_model.ode.QRAMMatrixConfig>`、:obj:`QRAMMatrixInput <oracq.algorithms.input_model.ode.QRAMMatrixInput>`
+    ``oracq.algorithms.input_model.ode`` —— :obj:`GeneratorInput <oracq.algorithms.input_model.ode.GeneratorInput>`、:obj:`MatrixInput <oracq.algorithms.input_model.ode.MatrixInput>`、:obj:`ODELayout <oracq.algorithms.input_model.ode.ODELayout>`、:obj:`ODEProblem <oracq.algorithms.input_model.ode.ODEProblem>`、:obj:`OracleGeneratorInput <oracq.algorithms.input_model.ode.OracleGeneratorInput>`、:obj:`PreparedGenerator <oracq.algorithms.input_model.ode.PreparedGenerator>`、:obj:`QRAMMatrixConfig <oracq.algorithms.input_model.ode.QRAMMatrixConfig>`、:obj:`QRAMMatrixInput <oracq.algorithms.input_model.ode.QRAMMatrixInput>`、:obj:`EvolutionProblem <oracq.algorithms.input_model.ode.EvolutionProblem>`
 
 :doc:`算子包装与基本组合 <algorithms/input_model/operators>`
     ``oracq.algorithms.input_model.operators`` —— :obj:`BlockEncoding <oracq.algorithms.input_model.operators.BlockEncoding>`、:obj:`Generator <oracq.algorithms.input_model.operators.Generator>`、:obj:`block_encoding <oracq.algorithms.input_model.operators.block_encoding>`、:obj:`identity <oracq.algorithms.input_model.operators.identity>`、:obj:`linear_combination <oracq.algorithms.input_model.operators.linear_combination>`、:obj:`pauli_x <oracq.algorithms.input_model.operators.pauli_x>`、:obj:`product <oracq.algorithms.input_model.operators.product>`、:obj:`scale <oracq.algorithms.input_model.operators.scale>`、:obj:`zero <oracq.algorithms.input_model.operators.zero>`
 
 :doc:`Oracle 声明与实现 <algorithms/input_model/oracles>`
-    ``oracq.algorithms.input_model.oracles`` —— :obj:`declare <oracq.algorithms.input_model.oracles.declare>`
+    ``oracq.algorithms.input_model.oracles`` —— :obj:`StateOracle <oracq.algorithms.input_model.oracles.StateOracle>`、:obj:`StatePreparation <oracq.algorithms.input_model.oracles.StatePreparation>`、:obj:`XorDatabase <oracq.algorithms.input_model.oracles.XorDatabase>`、:obj:`declare <oracq.algorithms.input_model.oracles.declare>`
 
 :doc:`PDE 模型与适配 <algorithms/input_model/pde>`
     ``oracq.algorithms.input_model.pde`` —— :obj:`InitialLayout <oracq.algorithms.input_model.pde.InitialLayout>`、:obj:`PDEGrid <oracq.algorithms.input_model.pde.PDEGrid>`、:obj:`PDEProblem <oracq.algorithms.input_model.pde.PDEProblem>`、:obj:`UniformGrid1D <oracq.algorithms.input_model.pde.UniformGrid1D>`、:obj:`UnstructuredGrid <oracq.algorithms.input_model.pde.UnstructuredGrid>`、:obj:`UnstructuredGridConfig <oracq.algorithms.input_model.pde.UnstructuredGridConfig>`
@@ -113,16 +131,22 @@ oracq 包总览
     ``oracq.algorithms.input_model.qdata`` —— :obj:`QMatrix <oracq.algorithms.input_model.qdata.QMatrix>`、:obj:`QVector <oracq.algorithms.input_model.qdata.QVector>`
 
 :doc:`量子线性系统 <algorithms/qlss/qlss>`
-    ``oracq.algorithms.qlss.qlss`` —— :obj:`BlockSystem <oracq.algorithms.qlss.qlss.BlockSystem>`、:obj:`LinearSystem <oracq.algorithms.qlss.qlss.LinearSystem>`、:obj:`QLSSProtocol <oracq.algorithms.qlss.qlss.QLSSProtocol>`、:obj:`SolveResult <oracq.algorithms.qlss.qlss.SolveResult>`、:obj:`SparseSystem <oracq.algorithms.qlss.qlss.SparseSystem>`、:obj:`SpectralPromise <oracq.algorithms.qlss.qlss.SpectralPromise>`、:obj:`QLSSSolver <oracq.algorithms.qlss.qlss.QLSSSolver>`
+    ``oracq.algorithms.qlss.qlss`` —— :obj:`BlockSystem <oracq.algorithms.qlss.qlss.BlockSystem>`、:obj:`LinearSystem <oracq.algorithms.qlss.qlss.LinearSystem>`、:obj:`QLSSProtocol <oracq.algorithms.qlss.qlss.QLSSProtocol>`、:obj:`SolveResult <oracq.algorithms.qlss.qlss.SolveResult>`、:obj:`SparseSystem <oracq.algorithms.qlss.qlss.SparseSystem>`、:obj:`SpectralPromise <oracq.algorithms.qlss.qlss.SpectralPromise>`、:obj:`QLSSSolver <oracq.algorithms.qlss.qlss.QLSSSolver>`、:obj:`make_qsvt_qlss <oracq.algorithms.qlss.qlss.make_qsvt_qlss>`
 
 :doc:`KP 量子推荐系统 <algorithms/qml/recommendation>`
     ``oracq.algorithms.qml.recommendation`` —— :obj:`KPRecommendationConfig <oracq.algorithms.qml.recommendation.KPRecommendationConfig>`、:obj:`RecommendationResult <oracq.algorithms.qml.recommendation.RecommendationResult>`、:obj:`kp_recommendation <oracq.algorithms.qml.recommendation.kp_recommendation>`、:obj:`sigma_from_phase <oracq.algorithms.qml.recommendation.sigma_from_phase>`
 
+:doc:`量子牛顿法 <algorithms/qnlss/newton>`
+    ``oracq.algorithms.qnlss.newton`` —— :obj:`NewtonFunction <oracq.algorithms.qnlss.newton.NewtonFunction>`、:obj:`NewtonPatch <oracq.algorithms.qnlss.newton.NewtonPatch>`、:obj:`NewtonStep <oracq.algorithms.qnlss.newton.NewtonStep>`、:obj:`NewtonTree <oracq.algorithms.qnlss.newton.NewtonTree>`、:obj:`newton_linear_step <oracq.algorithms.qnlss.newton.newton_linear_step>`
+
 :doc:`QODE 组装接口 <algorithms/qode/ode>`
     ``oracq.algorithms.qode.ode`` —— :obj:`QODESolver <oracq.algorithms.qode.ode.QODESolver>`、:obj:`QODEProblem <oracq.algorithms.qode.ode.QODEProblem>`、:obj:`QODEProtocol <oracq.algorithms.qode.ode.QODEProtocol>`
 
+:doc:`演化误差预算与读出 <algorithms/qode/planning>`
+    ``oracq.algorithms.qode.planning`` —— :obj:`ErrorBudget <oracq.algorithms.qode.planning.ErrorBudget>`、:obj:`SolverPlan <oracq.algorithms.qode.planning.SolverPlan>`、:obj:`ReadoutPlan <oracq.algorithms.qode.planning.ReadoutPlan>`、:obj:`segmented_hamiltonian <oracq.algorithms.qode.planning.segmented_hamiltonian>`
+
 :doc:`solver <algorithms/qode/solver>`
-    ``oracq.algorithms.qode.solver`` —— :obj:`LinearODEMethod <oracq.algorithms.qode.solver.LinearODEMethod>`、:obj:`ODECircuit <oracq.algorithms.qode.solver.ODECircuit>`、:obj:`ODEConfig <oracq.algorithms.qode.solver.ODEConfig>`、:obj:`ODEMethod <oracq.algorithms.qode.solver.ODEMethod>`、:obj:`ODEResult <oracq.algorithms.qode.solver.ODEResult>`、:obj:`ODESolveInstance <oracq.algorithms.qode.solver.ODESolveInstance>`、:obj:`PreparedODE <oracq.algorithms.qode.solver.PreparedODE>`、:obj:`qode_solve <oracq.algorithms.qode.solver.qode_solve>`
+    ``oracq.algorithms.qode.solver`` —— :obj:`LinearODEMethod <oracq.algorithms.qode.solver.LinearODEMethod>`、:obj:`ODECircuit <oracq.algorithms.qode.solver.ODECircuit>`、:obj:`ODEConfig <oracq.algorithms.qode.solver.ODEConfig>`、:obj:`ODEMethod <oracq.algorithms.qode.solver.ODEMethod>`、:obj:`ODEResult <oracq.algorithms.qode.solver.ODEResult>`、:obj:`ODESolveInstance <oracq.algorithms.qode.solver.ODESolveInstance>`、:obj:`PreparedODE <oracq.algorithms.qode.solver.PreparedODE>`、:obj:`qode_solve <oracq.algorithms.qode.solver.qode_solve>`、:obj:`compare_evolution_plans <oracq.algorithms.qode.solver.compare_evolution_plans>`
 
 :doc:`solver <algorithms/qpde/solver>`
     ``oracq.algorithms.qpde.solver`` —— :obj:`PDECircuit <oracq.algorithms.qpde.solver.PDECircuit>`、:obj:`PDEMethod <oracq.algorithms.qpde.solver.PDEMethod>`、:obj:`PDEResult <oracq.algorithms.qpde.solver.PDEResult>`、:obj:`PDESolveInstance <oracq.algorithms.qpde.solver.PDESolveInstance>`、:obj:`PreparedPDE <oracq.algorithms.qpde.solver.PreparedPDE>`、:obj:`QHAMConfig <oracq.algorithms.qpde.solver.QHAMConfig>`、:obj:`QHAMMethod <oracq.algorithms.qpde.solver.QHAMMethod>`、:obj:`qpde_solve <oracq.algorithms.qpde.solver.qpde_solve>`

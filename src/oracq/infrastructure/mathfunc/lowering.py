@@ -6,6 +6,7 @@ import json
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from fractions import Fraction
 
 from oracq.algorithms.common.arithmetic import FixedFormat
 from oracq.algorithms.input_model.operators import _name
@@ -63,6 +64,7 @@ class CompiledFunction:
     output_names: tuple[str, ...]
     input_layout: tuple[tuple[str, tuple[str, ...]], ...]
     output_layout: tuple[tuple[str, tuple[str, ...]], ...]
+    guard_bits: int = 0
 
     def program(self) -> Program:
         """Return the full RIR program of the compilation result.
@@ -93,6 +95,7 @@ class CompiledFunction:
             self.program(),
             fmt=self.fmt,
             output_names=self.output_names,
+            guard_bits=self.guard_bits,
             max_error=max_error,
             domain=domain,
             originir=originir,
@@ -171,14 +174,76 @@ class Lowerer:
                 "math_ir_version": "0.1",
                 "fixed_width": self.fmt.width,
                 "fixed_fraction": self.fmt.fraction,
+                "fixed_signed": self.fmt.signed,
+                "rounding": "toward_zero",
+                "guard_bits": self.config.guard_bits,
+                "read_ports": json.dumps([name for _, ports_ in in_layout for name, _ in ports_]),
+                "write_ports": json.dumps(
+                    [name for _, ports_ in out_layout for name, _ in ports_] + ["status"]
+                ),
                 "math_config": json.dumps(
-                    {"degree": self.config.degree, "intervals": self.config.intervals,
-                     "checkpoint_size": self.config.checkpoint_size}
+                    {
+                        "degree": self.config.degree,
+                        "intervals": self.config.intervals,
+                        "checkpoint_size": self.config.checkpoint_size,
+                    }
                 ),
                 "update_semantics": "inputs preserved; outputs XOR; status XOR; locals zero restored",
                 "correctness": "pending",
             },
         )
+        if self.config.guard_bits:
+            from oracq.infrastructure.ir import fuse
+
+            g = self.config.guard_bits
+            wide_fmt = FixedFormat(self.fmt.width + g, self.fmt.fraction + g, self.fmt.signed)
+            wide = Lowerer(self.program, wide_fmt, replace(self.config, guard_bits=0), names).lower(
+                key
+            )
+            args: dict[str, Ref] = {}
+
+            def local(width: int) -> Ref:
+                name = "guard_" + str(len(b.locals))
+                while name in b._refs:
+                    name += "_"
+                return b.local(name, Bits(width))
+
+            for parameter, (_, items) in zip(graph.parameters, in_layout, strict=True):
+                for port, _ in items:
+                    args[port] = (
+                        fuse(local(g), b[port])
+                        if parameter.kind in {"real", "complex"}
+                        else b[port]
+                    )
+            for _, items in out_layout:
+                for port, dtype in items:
+                    args[port] = local(wide_fmt.width if dtype.width > 1 else 1)
+            args["status"] = local(2)
+            # Keep one complete compute/write/uncompute frame so a verifier can
+            # establish clean locals structurally for every public input.
+            b.call(wide.operation, resources={}, **args)
+            guarded_outputs: dict[str, Ref] = {}
+            for _, items in out_layout:
+                for port, dtype in items:
+                    word = args[port]
+                    if dtype.width == 1:
+                        guarded_outputs[port] = word
+                        continue
+                    if self.fmt.signed:
+                        # Save the sign before a possible crossing through zero.
+                        sign = local(1)
+                        b.xor(word[word.width - 1], sign)
+                        with b.control(sign):
+                            b.add_const(word.reinterpret("uint"), (1 << g) - 1)
+                    guarded_outputs[port] = word[g:]
+            forward = tuple(b._frames[-1])
+            for port, view in guarded_outputs.items():
+                b.xor(view, b[port])
+            b.xor(args["status"], b["status"])
+            b.emit(Adjoint(forward))
+            guarded = replace(wide, operation=b.finish(), fmt=self.fmt, guard_bits=g)
+            self.cache[key] = guarded
+            return guarded
         e = NumericEmitter(b, self.fmt, self.config)
         parameters: dict[str, Numeric] = {}
         for p, (_, layout) in zip(graph.parameters, in_layout, strict=True):
@@ -205,7 +270,12 @@ class Lowerer:
                 result = parameter_values[node.data[0]]
             elif node.op == "const":
                 result = emitter.constant(
-                    complex(*node.data) if node.kind == "complex" else node.data[0], node.kind
+                    complex(*node.data)
+                    if node.kind == "complex"
+                    else Fraction(*node.data)
+                    if len(node.data) == 2
+                    else node.data[0],
+                    node.kind,
                 )
             elif node.op in {"neg", "not", "real", "imag", "conj", "abs"}:
                 result = emitter.unary(node.op, args[0])
@@ -220,6 +290,7 @@ class Lowerer:
                 if (
                     exponent.op == "const"
                     and exponent.kind == "real"
+                    and (len(exponent.data) == 1 or exponent.data[1] == 1)
                     and int(exponent.data[0]) == exponent.data[0]
                 ):
                     result = emitter.integer_power(args[0], int(exponent.data[0]))

@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Protocol
 
-from oracq.algorithms.input_model.block_encoding import matrix_pauli_encoding, projector
+from oracq.algorithms.input_model.block_encoding import projector
+from oracq.algorithms.input_model.fields import FieldOracleInput
+from oracq.algorithms.input_model.geometry import Grid, SpatialGrid
 from oracq.algorithms.input_model.initial import (
     ArrayInput as ArrayInput,
 )
@@ -34,8 +36,13 @@ from oracq.algorithms.input_model.operators import BlockEncoding, _name, identit
 from oracq.algorithms.input_model.oracles import (
     annotate,
 )
-from oracq.applications.qham.pde import Field, PolynomialPDE
-from oracq.applications.qham.reference import Grid, SpatialGrid
+from oracq.algorithms.input_model.polynomial import (
+    Atom,
+    EquationTerm,
+    Field,
+    Monomial,
+    PolynomialPDE,
+)
 from oracq.infrastructure.builder import Builder
 from oracq.infrastructure.ir import Bits, ValidationError, fuse
 from oracq.infrastructure.qram_schema import RegisteredQRAM
@@ -60,8 +67,7 @@ class UniformGrid1D:
 
     Periodic samples cover ``[start, stop)`` with spacing ``(stop-start)/points``.
     Zero Dirichlet samples are interior points with spacing
-    ``(stop-start)/(points+1)``. Power-of-two periodic grids use shift circuits;
-    other grids use a bounded spatial Pauli expansion of at most five qubits.
+    ``(stop-start)/(points+1)``. All grids use shift circuits with interval controls.
     Only spatial derivatives are materialized, never multilinear PDE ports.
     """
 
@@ -71,19 +77,30 @@ class UniformGrid1D:
     boundary: str = "periodic"
     axis: str = "x"
     _grid: Grid = field(init=False, repr=False, compare=False)
-    _encodings: dict[Derivative, BlockEncoding] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _encodings: dict[Derivative, BlockEncoding] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if (
-            type(self.points) is not int or self.points < 1
-            or not math.isfinite(self.start) or not math.isfinite(self.stop)
-            or self.stop <= self.start or not self.axis
+            type(self.points) is not int
+            or self.points < 1
+            or not math.isfinite(self.start)
+            or not math.isfinite(self.stop)
+            or self.stop <= self.start
+            or not self.axis
         ):
-            raise ValidationError("a uniform grid requires a finite increasing interval and a positive point count")
+            raise ValidationError(
+                "a uniform grid requires a finite increasing interval and a positive point count"
+            )
         divisor = self.points if self.boundary == "periodic" else self.points + 1
-        object.__setattr__(self, "_grid", Grid(
-            (self.axis,), (self.points,), ((self.stop - self.start) / divisor,), self.boundary
-        ))
+        object.__setattr__(
+            self,
+            "_grid",
+            Grid(
+                (self.axis,), (self.points,), ((self.stop - self.start) / divisor,), self.boundary
+            ),
+        )
 
     @property
     def axes(self) -> tuple[str, ...]:
@@ -127,19 +144,7 @@ class UniformGrid1D:
         return self._encodings[derivative]
 
     def _derivative_encoding(self, derivative: Derivative) -> BlockEncoding:
-        from oracq.applications.qham.stencils import derivative_encoding
-
-        if any(axis != self.axis or type(order) is not int or order < 0 for axis, order in derivative):
-            raise ValidationError("the derivative must use this grid's axis and nonnegative integer orders")
-        if not derivative:
-            return identity(self.spatial_width) if self.points == 1 << self.spatial_width else projector(self.spatial_width, range(self.points))
-        if self.boundary == "periodic" and not self.points & (self.points - 1):
-            return derivative_encoding(self._grid, derivative)
-        if self.spatial_width > 5:
-            raise ValidationError("this uniform grid exceeds the five-qubit spatial expansion budget; supply a custom grid encoding")
-        storage = 1 << self.spatial_width
-        rows = [dict(self.derivative_row(derivative, row)) for row in range(storage)]
-        return matrix_pauli_encoding([[rows[row].get(col, 0.0) for col in range(storage)] for row in range(storage)])
+        return self._grid.derivative_encoding(derivative)
 
 
 @dataclass(frozen=True)
@@ -159,21 +164,38 @@ class UnstructuredGridConfig:
     axes: tuple[str, ...] = ("x",)
 
     def __post_init__(self) -> None:
-        if type(self.size) is not int or self.size < 1 or not math.isfinite(self.value_scale) or self.value_scale <= 0:
+        if (
+            type(self.size) is not int
+            or self.size < 1
+            or not math.isfinite(self.value_scale)
+            or self.value_scale <= 0
+        ):
             raise ValidationError("unstructured grid size and value scale must be positive")
-        if not self.axes or len(set(self.axes)) != len(self.axes) or any(not axis for axis in self.axes):
+        if (
+            not self.axes
+            or len(set(self.axes)) != len(self.axes)
+            or any(not axis for axis in self.axes)
+        ):
             raise ValidationError("unstructured grid axes must be nonempty and unique")
         offsets = dict(self.derivative_offsets)
         for derivative, offset in offsets.items():
-            if not derivative or any(axis not in self.axes or type(order) is not int or order < 1 for axis, order in derivative):
-                raise ValidationError("stored derivative keys require known axes and positive integer orders")
+            if not derivative or any(
+                axis not in self.axes or type(order) is not int or order < 1
+                for axis, order in derivative
+            ):
+                raise ValidationError(
+                    "stored derivative keys require known axes and positive integer orders"
+                )
             if type(offset) is not int or offset < 0:
                 raise ValidationError("derivative table offsets must be nonnegative integers")
         object.__setattr__(self, "derivative_offsets", MappingProxyType(offsets))
 
     def encode_matrices(
-        self, matrices: Mapping[Derivative, Sequence[Sequence[float]]], word_length: int,
-        *, max_words: int = 1_048_576,
+        self,
+        matrices: Mapping[Derivative, Sequence[Sequence[float]]],
+        word_length: int,
+        *,
+        max_words: int = 1_048_576,
     ) -> dict[int, int]:
         """Encode physical derivative matrices in this layout, including zero padding.
 
@@ -187,7 +209,9 @@ class UnstructuredGridConfig:
             raise ValidationError("derivative matrices must match the configured table keys")
         storage = 1 << max(1, (self.size - 1).bit_length())
         if storage * storage * len(matrices) > max_words:
-            raise ValidationError("derivative matrix encoding exceeds max_words; supply preencoded QRAM data")
+            raise ValidationError(
+                "derivative matrix encoding exceeds max_words; supply preencoded QRAM data"
+            )
         limit = 1 << word_length
         cells = {}
         for derivative, matrix in matrices.items():
@@ -198,8 +222,12 @@ class UnstructuredGridConfig:
                 for col in range(storage):
                     value = matrix[row][col] if row < self.size and col < self.size else 0.0
                     if not math.isfinite(value) or abs(value) > self.value_scale:
-                        raise ValidationError("derivative matrix entries must be finite and within value_scale")
-                    cells[offset + row * storage + col] = min(limit - 1, round(math.acos(value / self.value_scale) * limit / math.pi))
+                        raise ValidationError(
+                            "derivative matrix entries must be finite and within value_scale"
+                        )
+                    cells[offset + row * storage + col] = min(
+                        limit - 1, round(math.acos(value / self.value_scale) * limit / math.pi)
+                    )
         return cells
 
 
@@ -215,13 +243,21 @@ class UnstructuredGrid:
 
     qram: RegisteredQRAM
     config: UnstructuredGridConfig
-    _encodings: dict[Derivative, BlockEncoding] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _cells: Mapping[int, int] = field(init=False, repr=False, compare=False)
+    _encodings: dict[Derivative, BlockEncoding] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "_cells", MappingProxyType(self.qram.snapshot()))
         length = 1 << (2 * self.spatial_width)
-        intervals = sorted((offset, offset + length) for offset in self.config.derivative_offsets.values())
+        intervals = sorted(
+            (offset, offset + length) for offset in self.config.derivative_offsets.values()
+        )
         if any(stop > 1 << self.qram.address_length for _, stop in intervals):
-            raise ValidationError("a derivative table does not fit the registered QRAM address width")
+            raise ValidationError(
+                "a derivative table does not fit the registered QRAM address width"
+            )
         if any(left[1] > right[0] for left, right in zip(intervals, intervals[1:], strict=False)):
             raise ValidationError("stored derivative matrix tables must not overlap")
 
@@ -247,7 +283,9 @@ class UnstructuredGrid:
 
     def _offset(self, derivative: Derivative) -> int:
         if derivative not in self.config.derivative_offsets:
-            raise ValidationError("the unstructured grid has no stored matrix for derivative " + repr(derivative))
+            raise ValidationError(
+                "the unstructured grid has no stored matrix for derivative " + repr(derivative)
+            )
         return self.config.derivative_offsets[derivative]
 
     def derivative_row(self, derivative: Derivative, row: int) -> tuple[tuple[int, float], ...]:
@@ -256,10 +294,19 @@ class UnstructuredGrid:
             return ()
         if not derivative:
             return ((row, 1.0),)
-        offset, storage, cells = self._offset(derivative), 1 << self.spatial_width, self.qram.snapshot()
-        return tuple((column, self.config.value_scale * math.cos(
-            math.pi * cells.get(offset + row * storage + column, 0) / (1 << self.qram.word_length)
-        )) for column in range(self.size))
+        offset, storage, cells = self._offset(derivative), 1 << self.spatial_width, self._cells
+        return tuple(
+            (
+                column,
+                self.config.value_scale
+                * math.cos(
+                    math.pi
+                    * cells.get(offset + row * storage + column, 0)
+                    / (1 << self.qram.word_length)
+                ),
+            )
+            for column in range(self.size)
+        )
 
     def derivative_encoding(self, derivative: Derivative) -> BlockEncoding:
         """Query the configured table coherently and project both padding spaces."""
@@ -276,15 +323,15 @@ class UnstructuredGrid:
         address_width, word_width = self.qram.address_length, self.qram.word_length
         b = Builder(
             _name("qram_grid_derivative", self.qram.name, self.config, derivative),
-            {"target": Bits(n), "signal": Bits(n + address_width + word_width + 1)},
+            {"target": Bits(n), "signal": Bits(n + 1)},
             {self.qram.name: self.qram.type},
         )
         row = b["signal"][:n]
-        address = b["signal"][n:n + address_width]
-        angle = b["signal"][n + address_width:n + address_width + word_width]
-        flag = b["signal"][n + address_width + word_width]
+        address = b.local("address", Bits(address_width))
+        angle = b.local("angle", Bits(word_width))
+        flag = b["signal"][n]
         b.h(row)
-        b.xor(fuse(b["target"], row), address[:2 * n])
+        b.xor(fuse(b["target"], row), address[: 2 * n])
         b.add_const(address.reinterpret("uint"), offset)
         b.qram(self.qram.name, address, angle)
         for bit in range(word_width):
@@ -292,10 +339,18 @@ class UnstructuredGrid:
                 b.ry(flag, 2 * math.pi * (1 << bit) / (1 << word_width))
         b.qram(self.qram.name, address, angle)
         b.add_const(address.reinterpret("uint"), (-offset) % (1 << address_width))
-        b.xor(fuse(b["target"], row), address[:2 * n])
+        b.xor(fuse(b["target"], row), address[: 2 * n])
         b.swap(b["target"], row)
         b.h(row)
-        encoded = BlockEncoding(annotate(b.finish(), "block_encoding", be_alpha=(1 << n) * self.config.value_scale))
+        encoded = BlockEncoding(
+            annotate(
+                b.finish(),
+                "block_encoding",
+                be_alpha=(1 << n) * self.config.value_scale,
+                **{self.qram.name + "_zero_safe": False},
+                **{self.qram.name + "_encoding": "dyadic_angle"},
+            )
+        )
         return encoded if self.size == 1 << n else product(mask, product(encoded, mask))
 
 
@@ -317,10 +372,22 @@ class InitialLayout:
         """Number of physical samples across all fields."""
         return self.grid.size * len(self.fields)
 
-    def encode(self, values: Sequence[complex] | Mapping[str, Sequence[complex]]) -> tuple[complex, ...]:
+    @property
+    def uniform_factors(self) -> tuple[tuple[int, int], ...]:
+        """Prepare the spatial and component prefixes separately to avoid padding."""
+        return (
+            (self.grid.spatial_width, self.grid.size),
+            ((len(self.fields) - 1).bit_length(), len(self.fields)),
+        )
+
+    def encode(
+        self, values: Sequence[complex] | Mapping[str, Sequence[complex]]
+    ) -> tuple[complex, ...]:
         """Pad physical samples without treating padded addresses as grid nodes."""
         if 1 << self.width > self.max_words:
-            raise ValidationError("initial sample materialization exceeds max_initial_words; provide an oracle input")
+            raise ValidationError(
+                "initial sample materialization exceeds max_initial_words; provide an oracle input"
+            )
         if isinstance(values, Mapping):
             if set(values) != set(self.fields):
                 raise ValidationError("initial sample fields must match the PDE fields")
@@ -329,15 +396,21 @@ class InitialLayout:
             raw = tuple(map(complex, values))
             if len(raw) != self.grid.size * len(self.fields):
                 raise ValidationError("initial samples must cover every physical node and field")
-            components = [raw[i * self.grid.size:(i + 1) * self.grid.size] for i in range(len(self.fields))]
+            components = [
+                raw[i * self.grid.size : (i + 1) * self.grid.size] for i in range(len(self.fields))
+            ]
         if any(len(values) != self.grid.size for values in components):
             raise ValidationError("each initial field must cover the physical grid")
-        if any(not math.isfinite(v.real) or not math.isfinite(v.imag) for values in components for v in values):
+        if any(
+            not math.isfinite(v.real) or not math.isfinite(v.imag)
+            for values in components
+            for v in values
+        ):
             raise ValidationError("initial samples must be finite")
         encoded = [0j] * (1 << self.width)
         for i, values in enumerate(components):
             start = i * (1 << self.grid.spatial_width)
-            encoded[start:start + self.grid.size] = values
+            encoded[start : start + self.grid.size] = values
         return tuple(encoded)
 
 
@@ -367,14 +440,67 @@ class PDEProblem:
         if isinstance(self.type, PolynomialPDE):
             pde = self.type.validate()
         else:
-            if self.type not in {"burgers", "heat"} or len(self.grid.axes) != 1:
-                raise ValidationError("PDE presets support one-dimensional burgers or heat; supply PolynomialPDE for other equations")
+            if self.type not in {"burgers", "heat"} or (
+                self.type == "burgers" and len(self.grid.axes) != 1
+            ):
+                raise ValidationError(
+                    "PDE presets support one-dimensional Burgers or Cartesian heat"
+                )
             u = Field("u")
             rhs = self.viscosity * u.d(self.grid.axes[0], 2)
+            for axis in self.grid.axes[1:]:
+                rhs = rhs + self.viscosity * u.d(axis, 2)
             if self.type == "burgers":
                 rhs = rhs - u * u.d(self.grid.axes[0])
             pde = PolynomialPDE.from_equations({"u": rhs}, axes=self.grid.axes, label=self.type)
         if pde.axes != self.grid.axes:
             raise ValidationError("PDE axes must match the spatial grid")
+        known = {
+            k: v if isinstance(v, FieldOracleInput) else tuple(v) for k, v in self.known.items()
+        }
+        if isinstance(self.grid, Grid) and any(
+            face.value for pair in self.grid.faces for face in pair
+        ):
+            # Expand each affine field derivative D u + f before collecting ports.
+            from oracq.algorithms.input_model.discretization import boundary_field
+
+            sources: dict[tuple[str, int], str | None] = {}
+            terms: list[EquationTerm] = []
+            for term in pde.terms:
+                m = term.monomial
+                if m.outer_derivative:
+                    raise ValidationError("supply outer flux boundary data explicitly")
+                products = [Monomial(m.coefficient, (), m.known)]
+                for atom in m.fields:
+                    following = []
+                    if len(atom.derivative) > 1:
+                        raise ValidationError(
+                            "mixed affine derivatives require explicit boundary data"
+                        )
+                    for part in products:
+                        following.append(
+                            Monomial(part.coefficient, part.fields + (atom,), part.known)
+                        )
+                        if atom.derivative:
+                            key = atom.derivative[0]
+                            if key not in sources:
+                                source = boundary_field(self.grid, *key)
+                                label = None
+                                if source is not None:
+                                    label = _name("boundary", key, self.grid)
+                                    while label in known or label in pde.fields:
+                                        label += "_"
+                                    known[label] = source
+                                sources[key] = label
+                            name = sources[key]
+                            if name is not None:
+                                following.append(
+                                    Monomial(
+                                        part.coefficient, part.fields, part.known + (Atom(name),)
+                                    )
+                                )
+                    products = following
+                terms.extend(EquationTerm(term.output, part) for part in products)
+            pde = PolynomialPDE(pde.fields, pde.axes, tuple(terms), pde.label).validate()
         object.__setattr__(self, "equation", pde)
-        object.__setattr__(self, "known", MappingProxyType({k: tuple(v) for k, v in self.known.items()}))
+        object.__setattr__(self, "known", MappingProxyType(known))

@@ -232,7 +232,7 @@ class ResourceWorkflowTests(unittest.TestCase):
         self.assertEqual(forms, {(0, False): 1, (0, True): 3, (2, False): 5})
         implementation = Builder("ActualU", {"q": Bits(1)})
         implementation.x(implementation["q"])
-        op = implementation.finish()
+        op = annotate(implementation.finish(), "unitary")
         actual = estimate_resources(bind(program, {"U": op}))
         direct = estimate_resources(build(op))
         self.assertTrue(actual.complete)

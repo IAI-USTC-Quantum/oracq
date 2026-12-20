@@ -38,6 +38,7 @@ class DifferentialStructureTests(unittest.TestCase):
             problem,
             0.1,
             linear_qode("cbmd", hamiltonian_function=function, plan=ContourPlan(cutoff=0)),
+            dissipative_shift=True,
         )
         self.assertEqual(
             {r.name for r in unresolved(state.operation.program())},

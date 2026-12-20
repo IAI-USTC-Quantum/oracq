@@ -127,6 +127,12 @@ Run `oracq gui` to launch the self-contained local **Compiler Studio** for editi
 
 ## Scientific Computing &amp; Algorithm Library
 
+[Scientific inputs and verification](docs/manual/scientific-inputs.md) shows how to build a
+ten-bit non-periodic grid, use sparse graph operators, preserve contracts across
+serialization, and recover physical solution values. For explicit role conversion,
+wrap bare reversible circuits in `UnitaryView`. Use `restore_view` on serialized
+providers with a declared role.
+
 OracQ organizes reusable scientific algorithms into ten domain subpackages with explicit input contracts, numerical witnesses, and documented applicability limits ([Algorithm index](docs/manual/algorithms/index.md) · [Validation coverage matrix](docs/development/validation-coverage.md)):
 
 - **Linear Algebra &amp; Spectral Transforms**: Block-encoding algebra, qubitization, QSP/QSVT (with replaceable `pyqsp` phase synthesizer), matrix inversion, eigenstate filtering, CKS, VTAA-CKS, and Costa walks ([block-encoding algebra](docs/manual/algorithms/block-encoding-algebra.md), [QSVT inversion](docs/manual/algorithms/qsvt-matrix-inversion.md), [VTAA-CKS](docs/manual/algorithms/vtaa-cks.md)).

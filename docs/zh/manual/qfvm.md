@@ -4,6 +4,8 @@
 
 QFVM 应用从流场数据构造线性系统，并把它交给可替换的 QLSS。当前实现针对周期一维 Euler 方程，使用三个守恒量和 frozen-Roe Jacobian。它不覆盖原论文的全部网格、边界和物理模型。端到端工作流见[教程：科学计算工作流](../tutorials/scientific-workflows.md)。
 
+`roe_qfvm_inputs(grid=mesh)`、`RoeFlowData(states, grid=mesh)` 和 `RoeQmemData(states, grid=mesh)` 可共用 `CartesianGridND`。Roe 模板要求一维周期轴，单元数量至少为四且为二的幂。网格提供索引位宽和物理步长 `dx`。与网格冲突的显式步长和不匹配的快照会被拒绝。开放槽与 QMem 两条路径都为右端项补上厄米扩张位，并复用稀疏位置和元素查询网络。
+
 ## 数据与量子访问
 
 流场的密度、动量和能量保存在 QRAM 数据中。几何表记录邻居、槽位与分量索引，不预存完整 Jacobian 矩阵。

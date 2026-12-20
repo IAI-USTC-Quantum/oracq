@@ -14,17 +14,17 @@ On the same lowering chain, {obj}`export_strict(program) <oracq.infrastructure.b
 
 Open programs use {obj}`estimate_resources(program, require_closed=False) <oracq.infrastructure.estimate.estimate_resources>`. The report lists known circuit costs and `oracle_calls` separately; each entry records the slot name, control count, adjoint marker, resource arguments, and call count. Re-estimating after binding yields the concrete implementation cost. `complete=False` means unimplemented dependencies remain, so the known gate counts are not the total program cost.
 
-For open programs `qubits=None`; `qubits_lower_bound` is the lower bound from known registers and private workspaces, and `unknown_workspace` lists the unimplemented modules. MCX ancillas likewise cover only known implementations. Complete programs keep the original integer results. QRAM reads and writes are accounted per entry logical resource, with formal parameters substituted along call edges; distinct banks are not merged into an internal parameter of the same name. The same analysis also has a command-line entry; see [open and closed resource analysis](cli.md#open-and-closed-resource-analysis).
+For open programs `qubits=None`; `qubits_lower_bound` is the lower bound from known registers and private workspaces, and `unknown_workspace` lists the unimplemented modules. MCX ancillas likewise cover only known implementations. QRAM reads and writes are accounted per entry logical resource, with formal parameters substituted along call edges; distinct banks are not merged into an internal parameter of the same name. The same analysis also has a command-line entry; see [open and closed resource analysis](cli.md#open-and-closed-resource-analysis).
 
 `rotations` is now the compact {obj}`RotationCounts <oracq.infrastructure.estimate.RotationCounts>`: `rotations.total` gives the total of arbitrary size, and `rotations.counts` stores multiplicities keyed by `(axis, angle)`. Read-only `len`, indexing, and lazy iteration are retained so small programs can still be read as a sequence; it is not a mutable list and not an execution order. Counts and JSON reports for huge Repeats do not expand the rotation list.
 
-`epsilon` is the synthesis configuration per rotation, not an overall error guarantee for the whole scientific-computing algorithm. The resource report does not fill in default zeros for QRAM hardware, data loading, or physical error-correction costs.
+`epsilon` is divided equally among all pending rotations, including repeated occurrences. Scientific approximation errors require separate analysis. The resource report does not fill in default zeros for QRAM hardware, data loading, or physical error-correction costs.
 
 ```python
 from oracq import estimate_resources, export_strict
 
 estimate = estimate_resources(program)          # or operation.estimate()
-estimate.qubits            # entry registers + module workspaces (excluding the MCX pool bits)
+estimate.qubits            # entry registers + module workspaces (including the MCX pool bits)
 estimate.mcx_ancilla       # basis pool bits (max(0, max control count - 1))
 estimate.toffoli           # total Toffolis
 estimate.clifford          # total H/S/SDG/X/Y/Z/CZ atoms

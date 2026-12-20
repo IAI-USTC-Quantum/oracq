@@ -6,6 +6,12 @@
 
 This chapter explains how algorithms declare, check, and adapt inputs. Complete runnable example: [examples/algorithm_contracts.py](../../examples/algorithm_contracts.py). For the longer mathematical assembly guide, see the [QPDE/QODE guide](differential-equations.md).
 
+A bare `Operation` must be adapted explicitly. `annotate` records a
+role without supplying missing `zero_input` or `clean_work` promises.
+Declare these only when the provider meets the corresponding obligations.
+See [scientific input contracts](scientific-inputs.md) for preservation
+through YAML and JSON.
+
 ## 1. Protocols and algorithm generators
 
 New code uses {obj}`AlgorithmContract <oracq.algorithms.input_model.contracts.AlgorithmContract>`, {obj}`QLSSSolver <oracq.algorithms.qlss.qlss.QLSSSolver>`, and {obj}`QODESolver <oracq.algorithms.qode.ode.QODESolver>`. The old names
@@ -29,13 +35,13 @@ These steps happen during the Python generation stage, not as type dispatch at q
 Here is the complete code snippet:
 
 ```python
-from oracq import Bits, Builder, identity, requires
+from oracq import Bits, Builder, UnitaryView, identity, requires
 from oracq.algorithms.input_model.interfaces import UnitaryProtocol, StatePreparationProtocol, BlockEncodingProtocol
 from oracq.algorithms.input_model.block_encoding import lcu
 
 b = Builder("XGate", {"q": Bits(1)})
 b.x(b["q"])
-gate = b.finish()
+gate = UnitaryView(b.finish())
 
 requires(gate, UnitaryProtocol)
 requires(gate, StatePreparationProtocol)
@@ -46,9 +52,7 @@ encoded_u = gate.block_encoding()  # U itself: alpha=1, zero signal bits
 sum_encoding = lcu([(1, gate), (1, identity(1))])  # encodes U+I, alpha=2
 ```
 
-`gate` is not given three string labels here. {obj}`Operation <oracq.infrastructure.builder.Operation>` provides three actual methods, so the structural protocols hold: `unitary()`, `state_preparation()`, and {obj}`block_encoding() <oracq.algorithms.input_model.operators.block_encoding>`.
-
-**By default, all public registers of an Operation are treated as the target space of the full unitary.** Multiple registers are concatenated from the least significant to the most significant position in signature order. If an operation exposes a 2-bit target and 3 bits of work, treating the whole Operation as a unitary state preparation yields a 5-bit state; it is not silently assumed that those 3 bits can disappear.
+`UnitaryView` explicitly treats every public bit as part of the target in signature order. A bare `Operation` does not implement state preparation or block encoding. Use `restore_view(program)` to retain the declared role, signal width and normalization after loading a program. See [scientific inputs](scientific-inputs.md).
 
 If you know the work is clean after a zero-input preparation, you can explicitly narrow the target interpretation of the state:
 

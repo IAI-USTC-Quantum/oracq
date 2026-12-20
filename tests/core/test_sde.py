@@ -130,8 +130,11 @@ class StatePreparationTests(unittest.TestCase):
 class SolverContractTests(unittest.TestCase):
     def test_qode_problem_accepted_by_lchs(self):
         problem = ou_problem(size=4, half_width=2.0, theta=1.0, diffusion=1.0)
-        initial = sde_state_preparation(boltzmann_distribution(problem))
-        qode = problem.qode_problem(initial=initial)
+        with self.assertRaises(ValidationError):
+            problem.qode_problem(sde_state_preparation(boltzmann_distribution(problem)))
+        initial = sde_state_preparation(boltzmann_distribution(problem), encoding="density")
+        self.assertFalse(problem.qode_problem(initial).dissipative)
+        qode = problem.qode_problem(initial=initial, shift=1.0)
         self.assertTrue(qode.dissipative)
         self.assertEqual(qode.generator.width, 2)
         protocol = linear_qode(

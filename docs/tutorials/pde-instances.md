@@ -67,7 +67,7 @@ solver error must be assessed independently.
 | --- | --- | --- |
 | `UniformInput(value)` | Constant amplitudes over physical nodes and fields | Computed |
 | `ArrayInput(values, encoding="gates")` | Gate preparation of real or complex samples | Computed |
-| `ArrayInput(values, encoding="qram")` | Quantized rotation-tree preparation of nonnegative real samples | Computed before angle quantization |
+| `ArrayInput(values, encoding="qram")` | Quantized rotation-tree preparation of signed or complex samples | Computed before angle quantization |
 | `QRAMInput(bank, config)` | Existing rotation-tree angle words, with a base offset | Explicit |
 | `OracleInput(preparation, norm, qrams=...)` | An existing reversible amplitude-preparation oracle | Explicit |
 
@@ -111,12 +111,7 @@ norm is a physical input promise, separate from normalized amplitudes.
 register. Periodic coordinates cover `[0, 10)` with spacing `1`; zero Dirichlet
 coordinates are interior nodes with spacing `(stop-start)/(points+1)`.
 
-Power-of-two periodic grids use shift circuits. Other sizes and zero Dirichlet
-boundaries currently use a spatial Pauli expansion of at most five qubits.
-This bounded implementation supports ten samples but is not an efficient
-large-grid implementation. It expands individual spatial derivatives rather
-than a complete nonlinear port or lifted matrix. An application-defined
-`PDEGrid` can provide larger-grid encodings directly.
+Finite differences use shifts controlled by address intervals. Mixed-radix grids use reversible remainders. See [scientific inputs](../manual/scientific-inputs.md) for multidimensional and sparse operators. Custom grids may provide their own operators directly.
 
 For an unstructured mesh, store the **discrete derivative operators** after
 choosing the geometric discretization and boundary treatment. Coordinates or
@@ -164,15 +159,13 @@ To use an existing PDE expression, pass a `PolynomialPDE` as `PDEProblem.type`.
 The string presets are currently `burgers` and `heat`. To choose the linear
 evolution separately, supply a three-argument QODE callable as
 `QHAMConfig(linear_solver=...)`. Its Hermiticity or dissipation requirements
-still apply; the wrapper does not silently shift a generator. Such a callable
-does not automatically supply magnitude recovery to this instance, so
-`physical_values()` raises while conditional amplitude readout remains usable.
+still apply; the wrapper does not silently shift a generator. A solver supplying `evolution_alpha` and its recovery factors enables physical values. An opaque callable without normalization supports conditional readout only.
 
 Other PDE algorithms implement `PDEMethod.prepare(problem) -> PreparedPDE`.
 They own their grid restrictions, oracle adaptations, input contract report,
 and mathematical promises. Pass the method object to `qpde_solve`; it shares
 the cached lifecycle, RIR export, resource estimation, backend execution, and
-physical readout. QHAM is currently the only built-in named PDE method.
+physical readout. The built-in choices are `qham`, `linear` and `carleman`.
 
 `clifford+t+qram` estimates include a seven-T Toffoli decomposition;
 `toffoli+clifford+t+qram` retains Toffoli as a separate atom. Arbitrary rotations

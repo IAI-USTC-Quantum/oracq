@@ -6,6 +6,10 @@
 
 类别与判定准则沿用 `validation-plan.md` §2（C1 精确离散、C2 近似连续、C3 概率分布、C4 启发式/优化、C5 数据访问、C6 组合骨架）；阶段（V1–V4）见同文档 §5。三层证据指结构合法、小规模数值见证、可绑定性（计划总原则 §1）。
 
+[科学计算输入](../manual/scientific-inputs.md)的逐列、补位与绑定测试在 `tests/core/test_scientific_contracts.py`，独立解值测试在 `test_scientific_solvers.py`，精确常量和保护位测试在 `test_precision_contracts.py`。`test_cleanup.py` 检查相位修正、尾界与前向调用限制。`tests/integration/test_ode_instances_native.py` 和 `test_pde_instances_native.py` 比较真实后端振幅。`tools/check_portable.py` 需要可选库。`tools/check_scientific_interop.py` 只在显式提供可执行文件时进行外部核验。结构链接本身不能证明生成元的数学模型。
+
+C6 / V1 的[牛顿修正](../manual/algorithms/newton.md)测试位于 `tests/core/test_newton.py` 和 `tests/integration/test_newton_native.py`。覆盖算术标志、残差树更新、单步非线性差分、混合坐标测量与 PySparQ 非对称方程组求解。尚未验证多步收敛或有限采样误差。
+
 ## 见证原语（`tests/core/witness.py`）
 
 `tests/core/witness.py` 提供四个跨算法共享的断言原语，所有原语都以 `unittest.TestCase` 实例为首参数，失败抛 `AssertionError`。文件名不带 `test_` 前缀，不会被 unittest discover 收集；正确性自证测试位于 `tests/core/test_witness.py`（`UnitaryWitnessTests`、`UncomputationWitnessTests`、`BindInvariantWitnessTests`、`BlockEqualsWitnessTests` 四个测试类，共 11 个用例）。

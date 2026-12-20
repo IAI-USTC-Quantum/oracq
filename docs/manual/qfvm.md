@@ -4,6 +4,14 @@
 
 The QFVM application builds a linear system from flow-field data and hands it to a replaceable QLSS. The current implementation targets the periodic one-dimensional Euler equations with three conserved quantities and the frozen-Roe Jacobian. It does not cover the full set of grids, boundaries, and physical models of the original paper. For the end-to-end workflow see the [tutorial: scientific computing workflows](../tutorials/scientific-workflows.md).
 
+`roe_qfvm_inputs(grid=mesh)`, `RoeFlowData(states, grid=mesh)` and
+`RoeQmemData(states, grid=mesh)` can share a `CartesianGridND`.
+The Roe stencil requires one periodic axis of at least four cells with a
+power-of-two cell count. The mesh supplies the index width and physical
+step `dx`. A conflicting explicit step or mismatched snapshot is rejected.
+Both the slot-based and QMem versions pad the RHS with the dilation bit
+and reuse the same sparse location and entry networks.
+
 ## Data and quantum access
 
 The density, momentum, and energy of the flow field are kept in QRAM data. The geometry table records neighbors, slots, and component indices; no full Jacobian matrix is pre-stored.

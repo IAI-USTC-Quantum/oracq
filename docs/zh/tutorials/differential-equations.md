@@ -5,14 +5,14 @@
 本例考虑 `u'=-u`。我们用 `-I` 的 BE 表示生成元，用一个 X 门制备初态，再分别选择 [LCHS](../manual/algorithms/lchs.md) 和 [Schrödingerization](../manual/algorithms/schrodingerization.md)。生成元写成 {obj}`scale <oracq.algorithms.input_model.operators.scale>` 缩放 {obj}`identity <oracq.algorithms.input_model.operators.identity>`，问题连同初态一起装进 {obj}`QODEProblem <oracq.algorithms.qode.ode.QODEProblem>`。
 
 ```{testcode}
-from oracq import Bits, Builder, QODEProblem, identity, scale
+from oracq import Bits, Builder, QODEProblem, UnitaryView, identity, scale
 from oracq.algorithms.qode.ode import linear_qode
 from oracq.algorithms.common.hamiltonian import taylor_hamiltonian
 from functools import partial
 
 b = Builder("initial_one", {"q": Bits(1)})
 b.x(b["q"])
-problem = QODEProblem(scale(-1, identity(1)), b.finish(),
+problem = QODEProblem(scale(-1, identity(1)), UnitaryView(b.finish()),
                       dissipative=True, initial_norm=1.0)
 kernel = partial(taylor_hamiltonian, degree=1)
 lchs = linear_qode("lchs", hamiltonian_function=kernel)

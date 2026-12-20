@@ -119,12 +119,56 @@ def locations(ref: Ref) -> tuple[tuple[str, int], ...]:
     return tuple((s.register, bit) for s in ref.parts for bit in range(s.start, s.start + s.width))
 
 
+_ACCESS_LAYOUTS = {
+    ("database_xor", ("address", "data")): (("address",), ("data",)),
+    ("database_xor", ("vertex", "index", "neighbor")): (("vertex", "index"), ("neighbor",)),
+    ("sparse_location_inplace", ("column", "index", "work")): (("column", "work"), ("index",)),
+    ("sparse_entry_xor", ("row", "column", "data")): (("row", "column"), ("data",)),
+    ("reversible_function", ("value", "amplitude")): (("value",), ("amplitude",)),
+}
+
+
+def access_ports(module: Module) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Validate ordered read and write lists for a reversible oracle.
+
+    A default applies only to a complete standard role and signature.
+    All other layouts must enumerate both lists, including an empty side.
+    """
+    attrs = dict(module.attributes)
+    role = str(attrs.get("oracle_paradigm", ""))
+    ports = tuple(reg.name for reg in module.registers)
+    standard = (ports, ()) if role == "phase_oracle" else _ACCESS_LAYOUTS.get((role, ports))
+    if standard is not None and "read_ports" not in attrs and "write_ports" not in attrs:
+        return standard
+
+    def decode(key: str) -> tuple[str, ...]:
+        raw = attrs.get(key)
+        if not isinstance(raw, str):
+            raise ValidationError(f"{module.name} needs an explicit JSON list for {key}")
+        try:
+            values = json.loads(raw)
+        except ValueError as exc:
+            raise ValidationError(f"invalid {key}") from exc
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            raise ValidationError(f"invalid {key}")
+        return tuple(values)
+
+    reads, writes = decode("read_ports"), decode("write_ports")
+    if set(reads + writes) != set(ports) or len(reads + writes) != len(ports):
+        raise ValidationError("read and write ports must partition the public signature")
+    if standard is not None and (reads, writes) != standard:
+        raise ValidationError(f"read and write ports contradict {role} signature")
+    return reads, writes
+
+
 def capture_map(module: Module) -> dict[str, str]:
     """Parse the linker resource-origin attribute; ensures the referenced mapping exists and is one-to-one."""
+    from oracq.infrastructure.serialization import _unique
+
     raw = dict(module.attributes).get("binding_captures", "{}")
     require(isinstance(raw, str), "binding_captures must be a JSON string")
     try:
-        result = json.loads(cast(str, raw))
+        result = json.loads(cast(str, raw), object_pairs_hook=_unique)
     except ValueError as exc:
         raise ValidationError("binding_captures is not valid JSON") from exc
     require(isinstance(result, dict), "binding_captures must be an object")
@@ -175,9 +219,32 @@ def _validate(program: Program) -> Program:
             require(type(value) in (str, int, float, bool), "attributes must be scalars")
             if type(value) is float:
                 require(math.isfinite(value), "attribute floats must be finite")
-        for capability in ("supports_adjoint", "supports_controlled"):
+        for capability in ("supports_adjoint", "supports_controlled", "zero_input", "clean_work"):
             if capability in attributes:
-                require(type(attributes[capability]) is bool, "capability fields must be booleans")
+                require(
+                    type(attributes[capability]) is bool,
+                    "capability fields and preparation promises must be booleans",
+                )
+        if "work_mode" in attributes:
+            mode = attributes["work_mode"]
+            require(
+                mode in {"clean_exit", "postselect_zero", "purification_env"}, "invalid work mode"
+            )
+            if "clean_work" in attributes:
+                require(
+                    (mode == "clean_exit") == attributes["clean_work"],
+                    "inconsistent work mode and clean_work",
+                )
+        if "cleanup_mode" in attributes:
+            require(
+                attributes["cleanup_mode"] in {"unitary", "mbu_phase_tracked"},
+                "invalid cleanup mode",
+            )
+        if "error_model" in attributes:
+            require(
+                attributes["error_model"] in {"worst_case_op", "block_op", "tail_trace_distance"},
+                "invalid error model",
+            )
         require(type(module.locals) is tuple, "local register list must be immutable")
         if module.body is None:
             require(not module.locals, "open declarations cannot define a private workspace")
@@ -203,6 +270,8 @@ def _validate(program: Program) -> Program:
                     "QRAM data width must be a positive integer")
         if "binding_captures" in attributes:
             capture_map(module)
+        if "read_ports" in attributes or "write_ports" in attributes:
+            access_ports(module)
 
         def check_ref(ref: Ref, regs: dict[str, RegType] = regs) -> set[tuple[str, int]]:
             """Validate a single view for legality and non-overlap, returning the set of qubits it covers."""
@@ -428,7 +497,7 @@ def _validate(program: Program) -> Program:
             elif isinstance(node, Control):
                 check_demands(node.body, True, inverse)
             elif isinstance(node, Adjoint):
-                check_demands(node.body, controlled, not inverse)
+                check_demands(node.body, controlled, True)
             elif isinstance(node, (Repeat, If)):
                 check_demands(node.body, controlled, inverse)
 

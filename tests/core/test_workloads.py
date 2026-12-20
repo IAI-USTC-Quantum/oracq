@@ -2,7 +2,16 @@
 
 import unittest
 
-from oracq import ValidationError, bind, dumps, export_originir, loads, unresolved, validate
+from oracq import (
+    ContractManifest,
+    ValidationError,
+    bind,
+    dumps,
+    export_originir,
+    loads,
+    unresolved,
+    validate,
+)
 from oracq.algorithms.input_model.block_encoding import pad_signal
 from oracq.algorithms.input_model.operators import identity, scale
 from oracq.algorithms.input_model.oracles import abstract_block_encoding, banked_database
@@ -22,6 +31,9 @@ class WorkloadTests(unittest.TestCase):
                 )
                 closed = case.closed()
                 validate(closed, require_closed=True)
+                for program in (opened, closed):
+                    manifest = ContractManifest.from_program(program)
+                    self.assertEqual(ContractManifest.verify(program, manifest.dumps()), manifest)
                 artifact = case.artifact()
                 self.assertIn("DEF ", artifact.text)
                 self.assertIn("QINIT ", artifact.text)

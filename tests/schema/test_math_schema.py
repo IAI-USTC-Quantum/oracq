@@ -42,3 +42,20 @@ class MathSchemaTests(unittest.TestCase):
         data["functions"][0]["nodes"][-1]["args"] = [999]
         with self.assertRaises(ValidationError):
             MathProgram.loads(json.dumps(data))
+
+    def test_exact_rational_constants(self):
+        from fractions import Fraction
+
+        root = Path(__file__).resolve().parents[2]
+        validator = Draft202012Validator(
+            json.loads((root / "docs/reference/schemas/math-ir.schema.json").read_text())
+        )
+        function = compile_function("def scale(x,q): return x*q", constants={"q": Fraction(-1, 3)})
+        data = json.loads(function.math_ir.dumps())
+        validator.validate(data)
+        node = next(n for n in data["functions"][0]["nodes"] if n["op"] == "const")
+        for invalid in ([-1, 0], [1, -3], [1.25, 2], [True, 2], [True]):
+            node["data"] = invalid
+            self.assertFalse(validator.is_valid(data))
+            with self.assertRaises(ValidationError):
+                MathProgram.loads(json.dumps(data))

@@ -172,7 +172,7 @@ class BooleanSynthesisTests(unittest.TestCase):
             )
             with self.subTest(kind=kind):
                 self.assertEqual(atoms, estimate.atoms)
-                self.assertEqual(int(artifact.text.splitlines()[0].split()[1]), estimate.qubits + estimate.mcx_ancilla)
+                self.assertEqual(int(artifact.text.splitlines()[0].split()[1]), estimate.qubits)
 
     def test_alias_pool_repeated_squares_preserve_values_and_flags(self):
         compiled = compile_function(

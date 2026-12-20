@@ -18,6 +18,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIVE_LEGACY = ("oracq.applications.legacy", "oracq.algorithms.qode.legacy")
 TITLES = {
+    "portable": "Portable circuit adapters",
+    "cleanup": "Measurement cleanup and physical costs",
+    "manifest": "Scientific input contracts and evidence",
+    "geometry": "Spatial meshes and reference discretization",
+    "discretization": "Quantum stencil operators",
+    "polynomial": "Polynomial evolution equations",
+    "graph_mesh": "Sparse graph meshes",
+    "fields": "Mesh field oracles",
+    "planning": "Evolution budgets and readout",
+    "verifier": "Static verifier gate lowering",
     "oracle_algorithms": "Oracle query algorithms",
     "fourier": "Fourier transforms and arithmetic",
     "search": "Search and amplitude amplification",
@@ -107,6 +117,16 @@ TITLES = {
     "legacy": "Legacy compatibility entry points",
 }
 TITLES_ZH = {
+    "portable": "可移植线路适配器",
+    "cleanup": "测量清理与物理成本",
+    "manifest": "科学计算输入契约与证据",
+    "geometry": "空间网格与参考离散化",
+    "discretization": "量子差分算子",
+    "polynomial": "多项式演化方程",
+    "graph_mesh": "稀疏图网格",
+    "fields": "网格场预言机",
+    "planning": "演化误差预算与读出",
+    "verifier": "静态验证器门分解",
     "oracle_algorithms": "Oracle 查询算法",
     "fourier": "Fourier 变换与算术",
     "search": "搜索与振幅放大",

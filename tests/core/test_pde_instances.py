@@ -48,8 +48,8 @@ class PDEInstanceTests(unittest.TestCase):
         self.assertEqual([interior.coordinate(i) for i in range(3)], [0.25, 0.5, 0.75])
         with self.assertRaises(oracq.ValidationError):
             oracq.UniformGrid1D(1, 0, 2)
-        with self.assertRaises(oracq.ValidationError):
-            oracq.UniformGrid1D(0, 1, 33).derivative_encoding((("x", 1),))
+        large = oracq.UniformGrid1D(0, 1, 1023).derivative_encoding((("x", 1),))
+        self.assertEqual(large.width, 10)
 
     def test_spatial_encoding_keeps_padding_zero(self):
         grid = oracq.UniformGrid1D(0, 1, 3, boundary="dirichlet_zero")
@@ -214,8 +214,8 @@ class PDEInstanceTests(unittest.TestCase):
         result = self.reference_result(oracq.qpde_solve(p, config=cfg).prepare())
         self.assertGreater(result.success_probability, 0)
         self.assertAlmostEqual(sum(abs(v) ** 2 for v in result.physical_amplitudes()["u"]), 1)
-        with self.assertRaisesRegex(oracq.ValidationError, "magnitude recovery"):
-            result.physical_values()
+        for value in result.physical_values()["u"]:
+            self.assertAlmostEqual(value, 1)
 
     def test_resource_basis_conversion_preserves_symbolic_repeat(self):
         b = oracq.Builder("cost", {"target": oracq.Bits(3)})

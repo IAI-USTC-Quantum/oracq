@@ -25,16 +25,16 @@ Returns a `BlockEncoding`. Module attributes:
 | Attribute | Meaning |
 |---|---|
 | `algorithm` | `"qsvt_hamiltonian_simulation"` |
-| `be_alpha` | normalization of the output BE (an LCU of the two branches with coefficients 1 and $i$; 2.0) |
+| `be_alpha` | Equal to `sim_scale`. Multiply the zero-signal block by this value. |
 | `time` / `error` | echo of the call parameters |
 | `qsp_degree` | the Bessel truncation degree $K$ (the degrees actually synthesized for the two branches are the even / odd degrees not exceeding $K$) |
 | `sim_scale` | the output scaling $2s$ (the zero-signal block is approximately $e^{itA/\alpha}/\text{sim\_scale}$) |
 
 ## Implementation notes
 
-The truncation degree is adaptive: $J_k(t)$ is computed by power series (pure Python), $K$ is the smallest degree for which the sum of the absolute values of the Bessel tail terms does not exceed `error`/4, capped at an upper bound of 40. The two branches share the uniform scaling $s = 1.5\max(\lVert f_c\rVert_\infty, \lVert f_s\rVert_\infty, 10^{-3})$, leaving headroom for the imaginary-part completion, and $\text{sim\_scale} = 2s$. A parity-check violation (the cos branch must be even, the sin branch odd) raises {obj}`ValidationError <oracq.infrastructure.ir.ValidationError>`; the candidate families of imaginary-part completions (a constant plus a single even power for the cos branch, a single odd power for the sin branch) are tried one by one, and the first synthesizable candidate is taken.
+The degree is the first $K$ for which the factorial bound on the omitted Jacobi–Anger tail fits the allocated error. The common scale is $s=1.5\max(\|f_c\|_\infty,\|f_s\|_\infty,10^{-3})$. The two-branch LCU has normalization $2s$. The phase self-check tolerance is at most `error/(4*s)` and at most $10^{-5}$.
 
-Applicability boundary: $t = 0$ is rejected (a trivial case); for very large $|t|$, the required truncation degree reaches the cap of 40 before the error condition does, in which case the `error` bound may not be met without an error being raised, and the caller must verify this on its own. The output is scaled by `sim_scale` and must be divided back out after readout.
+Direct synthesis requires nonzero time. Exceeding the bundled degree cap of 40 raises `ValidationError`. `segmented_hamiltonian` handles zero time and splits larger physical durations for $\exp(-itH)$. Independent signal registers increase width with the segment count. Numerical phase checks use a finite grid.
 
 ## Validation approach
 

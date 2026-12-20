@@ -13,7 +13,7 @@ from oracq.algorithms.input_model.contracts import (
     require_instance,
 )
 from oracq.algorithms.input_model.interfaces import (
-    as_state_preparation,
+    checked_state_preparation,
 )
 from oracq.algorithms.input_model.operators import BlockEncoding, _name
 from oracq.algorithms.input_model.oracles import (
@@ -55,13 +55,15 @@ class PolynomialODE:
     def __post_init__(self) -> None:
         """Validate construction-time constraints on width, the coefficient table, and the initial-state layout."""
         positive_integer(self.width, "PolynomialODE.width")
-        object.__setattr__(self, "initial", as_state_preparation(self.initial))
+        object.__setattr__(self, "initial", checked_state_preparation(self.initial))
         finite_real(self.initial_norm, "PolynomialODE.initial_norm", minimum=0)
         object.__setattr__(self, "coefficients", tuple(self.coefficients))
         if not self.coefficients or len({p for p, _ in self.coefficients}) != len(
             self.coefficients
         ):
-            raise ValidationError("PolynomialODE coefficients must be nonempty with distinct degrees")
+            raise ValidationError(
+                "PolynomialODE coefficients must be nonempty with distinct degrees"
+            )
         if self.initial.width != self.width or self.initial_norm < 0:
             raise ValidationError("Invalid Carleman initial data layout")
         for order, coefficient in self.coefficients:
@@ -219,6 +221,7 @@ def carleman_initial(problem: PolynomialODE, *, cutoff: int = 2) -> StatePrepara
         annotate(
             b.finish(),
             "state_prep_isometry",
+            clean_work=True,
             zero_input=True,
             algorithm="carleman_tensor_initial",
             correctness="pending",
@@ -232,6 +235,7 @@ def carleman_qode(
     linear_solver: Callable[[BlockEncoding, StatePreparation, float], StateOracle],
     *,
     cutoff: int = 2,
+    dissipative_shift: bool = False,
 ) -> StateOracle:
     """Hand the Carleman embedding to a linear solver and project back to the first level.
 
@@ -262,7 +266,25 @@ def carleman_qode(
         carleman_lift(problem, cutoff=cutoff),
         carleman_initial(problem, cutoff=cutoff),
     )
-    state = linear_solver(generator, initial, time)
+    from oracq.algorithms.qode.ode import QODEProblem, QODESolver
+
+    shift = generator.alpha if dissipative_shift else 0.0
+    if shift:
+        from oracq.algorithms.input_model.operators import identity
+
+        generator = lcu([(1, generator), (-shift, identity(generator.width))])
+    if isinstance(linear_solver, QODESolver):
+        state = linear_solver.solve(
+            QODEProblem(
+                generator,
+                initial,
+                dissipative=shift > 0,
+                evidence=f"Carleman generator shift {shift}",
+            ),
+            time,
+        )
+    else:
+        state = linear_solver(generator, initial, time)
     require_instance(state, StateOracle, "carleman.linear_solver.output")
     selected = select_subspace(
         state, problem.width, 1 << ((cutoff - 1) * problem.width), label="carleman_level_one"
@@ -272,6 +294,12 @@ def carleman_qode(
             selected.operation,
             "carleman_qode",
             cutoff=cutoff,
+            growth_rescale_log=shift * time,
             truncation_assumption="Carleman tail pending",
+            **{
+                k: v
+                for k, v in state.operation.module.attributes
+                if k in {"evolution_alpha", "warp_norm", "recovery_scale", "recovery_window_valid"}
+            },
         )
     )

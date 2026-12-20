@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
@@ -106,7 +107,11 @@ def qfvm_inputs(
             name + "PhysicalEntry",
             entry_registers,
             paradigm="reversible_function",
-            attributes={"domain_contract": "frozen Roe or tabulated-entry implementation"},
+            attributes={
+                "domain_contract": "frozen Roe or tabulated-entry implementation",
+                "read_ports": json.dumps(["row", "slot", "column", "flow", "boundary"]),
+                "write_ports": json.dumps(["value", "status"]),
+            },
         ),
         declare(
             name + "Amplitude",

@@ -133,8 +133,10 @@ class ODEInstanceTests(unittest.TestCase):
                 instance = oracq.qode_solve(replace(p, dissipative=True), method=name, config=cfg).prepare()
                 self.assertTrue(instance.prepared.report.ok)
                 self.assertGreater(self.reference_result(instance).success_probability, 0)
-                with self.assertRaisesRegex(oracq.ValidationError, "magnitude recovery"):
-                    self.reference_result(instance).physical_values()
+                values = self.reference_result(instance).physical_values()
+                self.assertAlmostEqual(values[0], values[1])
+                if name != "CBMD":
+                    self.assertAlmostEqual(values[0], 1)
         with self.assertRaises(oracq.ValidationError):
             oracq.qode_solve(p, method="lchs", config=oracq.ODEConfig(plan=ContourPlan()))
         with self.assertRaises(oracq.ValidationError):
@@ -144,7 +146,7 @@ class ODEInstanceTests(unittest.TestCase):
         p = oracq.ODEProblem(oracq.MatrixInput([[-1, 0], [0, -1]]), final_time=0, dissipative=True)
         external = linear_qode("lchs", plan=QuadraturePlan((0,), (1,)))
         instance = oracq.qode_solve(p, method=external).prepare()
-        self.assertIsNone(instance.prepared.amplitude_scale)
+        self.assertAlmostEqual(instance.prepared.amplitude_scale, 2**0.5)
 
         class CustomMethod:
             calls = 0

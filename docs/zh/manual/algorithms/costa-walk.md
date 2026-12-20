@@ -17,7 +17,7 @@ CostaConfig(steps=2, kappa=4.0, schedule_power=1.5,
             filter_degree=2, filter_attenuation=0.2)
 dolph_chebyshev_plan(degree=2, attenuation=0.2)    # → FilterPlan
 lcu_filter(walk, plan)                             # 相干 LCU filter，返回 Operation
-unary_weight_preparation(weights)                  # unary 前缀叠加制备
+unary_weight_preparation(weights)                  # target 和零宽 work
 costa_qlss(a, bprep, config=None, *, filtering=None)  # 内核，返回 StateOracle
 make_costa_qlss(config=None)                       # → QLSSProtocol（input_model="block_encoding"）
 ```

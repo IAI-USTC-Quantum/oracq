@@ -6,6 +6,8 @@
 
 本章说明算法如何声明、检查和适配输入。完整可运行示例：[examples/algorithm_contracts.py](../../../examples/algorithm_contracts.py)。较长的数学组装说明仍见 [QPDE/QODE 指南](differential-equations.md)。
 
+裸 `Operation` 必须显式适配。`annotate` 标注角色时不会补上缺失的 `zero_input` 和 `clean_work` 承诺。仅在实现满足相应义务时声明这些属性。YAML 与 JSON 往返的细节见[科学计算契约](scientific-inputs.md)。
+
 ## 1. 协议与算法生成器
 
 新代码使用 {obj}`AlgorithmContract <oracq.algorithms.input_model.contracts.AlgorithmContract>`、{obj}`QLSSSolver <oracq.algorithms.qlss.qlss.QLSSSolver>` 和 {obj}`QODESolver <oracq.algorithms.qode.ode.QODESolver>`。旧名称
@@ -29,13 +31,13 @@ Python 的 `typing.Protocol` 表示“一个对象满足什么接口”；库中
 下面是完整代码片段：
 
 ```python
-from oracq import Bits, Builder, identity, requires
+from oracq import Bits, Builder, UnitaryView, identity, requires
 from oracq.algorithms.input_model.interfaces import UnitaryProtocol, StatePreparationProtocol, BlockEncodingProtocol
 from oracq.algorithms.input_model.block_encoding import lcu
 
 b = Builder("XGate", {"q": Bits(1)})
 b.x(b["q"])
-gate = b.finish()
+gate = UnitaryView(b.finish())
 
 requires(gate, UnitaryProtocol)
 requires(gate, StatePreparationProtocol)
@@ -46,9 +48,7 @@ encoded_u = gate.block_encoding()  # U 自身：alpha=1、零信号位
 sum_encoding = lcu([(1, gate), (1, identity(1))])  # 编码 U+I，alpha=2
 ```
 
-这里没有给 `gate` 挂三个字符串标签。{obj}`Operation <oracq.infrastructure.builder.Operation>` 提供了三个实际方法，因此结构协议成立：`unitary()`、`state_preparation()`、{obj}`block_encoding() <oracq.algorithms.input_model.operators.block_encoding>`。
-
-**默认把 Operation 的全部公开寄存器视为完整 unitary 的目标空间。** 多个寄存器按签名顺序从低位到高位拼接。如果一个操作公开了 2 位 target 和 3 位 work，把整个 Operation 当作 unitary 态制备时，得到的是 5 位态，不会擅自认为那 3 位可以消失。
+`UnitaryView` 明确把全部公开位按签名顺序作为目标。裸 `Operation` 不会自动变成态制备或块编码。反序列化时，用 `restore_view(program)` 读取原有角色、信号宽度和归一化。参见[科学计算输入](scientific-inputs.md)。
 
 如果你知道 work 在零输入制备后复净，可以显式缩小态的目标解释：
 

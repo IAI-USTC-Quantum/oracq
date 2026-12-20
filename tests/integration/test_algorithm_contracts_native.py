@@ -5,6 +5,7 @@ import unittest
 from oracq import Bits, Builder, identity, run_originir, run_pysparq, simulate
 from oracq.algorithms.common.hamiltonian import PauliHamiltonian, hamiltonian_simulation
 from oracq.algorithms.input_model.block_encoding import lcu
+from oracq.algorithms.input_model.interfaces import UnitaryView
 
 
 class AlgorithmContractsNativeTests(unittest.TestCase):
@@ -26,6 +27,10 @@ class AlgorithmContractsNativeTests(unittest.TestCase):
         b = Builder("PhaseGateInput", {"q": Bits(1)})
         b.h(b["q"])
         b.gate("phase", b["q"], 0.3)
-        self.compare_backends(lcu(((1j, b.finish()), (2, identity(1)))).operation.program())
+        self.compare_backends(
+            lcu(
+                ((1j, UnitaryView(b.finish()).block_encoding()), (2, identity(1)))
+            ).operation.program()
+        )
         h = PauliHamiltonian(((0.3, "I"), (0.7, "X")))
         self.compare_backends(hamiltonian_simulation(h, 0.4, steps=3).operation.program())

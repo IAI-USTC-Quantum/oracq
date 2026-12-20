@@ -27,7 +27,7 @@ def measure(network: BooleanNetwork, *, optimize: bool) -> dict:
     return {
         "qubits": estimate.qubits,
         "mcx_ancilla": estimate.mcx_ancilla,
-        "lowered_qubits": estimate.qubits + estimate.mcx_ancilla,
+        "lowered_qubits": estimate.qubits,
         "toffoli": estimate.toffoli,
         "clifford": estimate.clifford,
         "gate_total": estimate.gate_total,

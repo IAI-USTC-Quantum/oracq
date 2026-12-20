@@ -4,6 +4,13 @@
 
 MIR is the generation-layer representation between the Python pure-function front end and RIR. It round-trips through JSON independently; the full format is in the [Schema](schemas/math-ir.schema.json). It neither replaces RIR 0.1 nor writes Python callbacks into the quantum IR. For how to write functions, the implemented mathematical coverage, and numerical validation see the manual chapter [Automatically generating reversible quantum modules from ordinary math functions](../manual/math-functions.md).
 
+The compiler accepts `fractions.Fraction` values in `constants`. They
+remain integer pairs through JSON serialization and are quantized during
+lowering. Consumers that accept only singleton real constants need support
+for this form before reading a rational graph. The optional `guard_bits`
+translation field widens intermediate words. It leaves the external format
+unchanged and the final conversion truncates toward zero.
+
 ## Objects and types
 
 A {obj}`MathProgram <oracq.infrastructure.mathfunc.graph.MathProgram>` contains version="0.1", entry, and functions. Each {obj}`MathFunction <oracq.infrastructure.mathfunc.graph.MathFunction>` contains a unique name, a source-code label, parameters, ordered nodes, and returns. The function graph has no recursion; helper calls are kept as call nodes.
@@ -15,7 +22,7 @@ A {obj}`MathNode <oracq.infrastructure.mathfunc.graph.MathNode>` contains op, ki
 | op | args / data | result |
 |---|---|---|
 | input | data=[parameter name] | the parameter's mathematical type; index converts to real |
-| const | data=[real or boolean]; complex as [real part, imaginary part] | the declared finite numeric type |
+| const | A real number or Boolean in a singleton list, a real rational as two integers [numerator, positive denominator], or a complex number as [real part, imaginary part] | `kind` distinguishes real, bool and complex |
 | add/sub/mul/div/pow | two numeric nodes | real, or promoted to complex |
 | neg/conj | one numeric node | same type as the input |
 | real/imag/abs | one numeric node | real |

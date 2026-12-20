@@ -13,32 +13,51 @@ data loading using quantum building blocks:
   arithmetic; all work bits are cleaned via XOR.
 - ``newton_b_preparation`` is O_b: a signed-residual angle tree prepares ``|b> = Σ f_i |i> / C_b``.
 
-The linear solve (Hermitian dilation + sparse QLSS), l_inf tomography, and norm recovery are
-assembled by ``newton_linear_step``; semantic validation of all building blocks is in
-tests/core/test_newton.py.
+- ``newton_linear_step`` applies a sparse Hermitian dilation, a linear-system
+  solver, an independent norm probe and signed coordinate readout.
 """
 
 from __future__ import annotations
 
 import inspect
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
 from oracq.algorithms.common.arithmetic import FixedFormat
+from oracq.algorithms.common.solve import SolveCircuit, shared_memory
+from oracq.algorithms.input_model.contracts import finite_real, positive_integer
+from oracq.algorithms.input_model.graph_mesh import _location
 from oracq.algorithms.input_model.operators import _name
 from oracq.algorithms.input_model.oracles import (
+    SparseAccess,
     StatePreparation,
+    XorDatabase,
     annotate,
     invoke,
     qram_database,
-    qram_state_prep,
     resources_for,
 )
+from oracq.algorithms.input_model.sparse import compare_words
+from oracq.algorithms.qlss.qlss import (
+    LinearSystem,
+    SolveResult,
+    SparseSystem,
+    SpectralPromise,
+    make_cks_qlss,
+)
 from oracq.infrastructure.builder import Builder, Operation
-from oracq.infrastructure.ir import Bits, Ref, ValidationError, fuse
+from oracq.infrastructure.execution import RegisterState, simulate
+from oracq.infrastructure.ir import Bits, Program, Ref, ValidationError, fuse
 from oracq.infrastructure.mathfunc import CompiledFunction
+from oracq.infrastructure.qram_schema import RegisteredQRAM, register_qram
+
+
+def _check_step(fmt: FixedFormat, value: float) -> None:
+    finite_real(value, "Newton step")
+    if not value or fmt.decode(fmt.encode(value)) != value:
+        raise ValidationError("delta and scaled delta must be exactly representable and nonzero")
 
 
 def _log2_exact(value: int) -> int:
@@ -79,8 +98,14 @@ class NewtonFunction:
         size = len(equations)
         _log2_exact(size)
         for row, indices in enumerate(pattern):
-            if len(set(indices)) != len(indices) or any(not 0 <= j < size for j in indices):
+            if len(set(indices)) != len(indices) or any(
+                type(j) is not int or not 0 <= j < size for j in indices
+            ):
                 raise ValidationError(f"Equation {row} has invalid sparse dependencies")
+            if len(inspect.signature(functions[row]).parameters) != len(indices):
+                raise ValidationError(
+                    f"Equation {row} arity does not match its sparse dependencies"
+                )
             inspect.getsource(functions[row])
         return cls(functions, pattern)
 
@@ -161,8 +186,8 @@ class NewtonTree:
             ValidationError: delta is not exactly representable, or the initial value dimension does not match the system.
         """
         fmt = fmt or FixedFormat(12, 6)
-        if fmt.encode(delta) == 0:
-            raise ValidationError("delta must be exactly representable and nonzero in the fixed-point format")
+        _check_step(fmt, delta)
+        positive_integer(angle_width, "NewtonTree.angle_width")
         if len(x) != function.size:
             raise ValidationError("Initial value dimension does not match the system")
         self.function: NewtonFunction = function
@@ -210,6 +235,8 @@ class NewtonTree:
         Returns:
             NewtonPatch: The update result recording changed components, recomputed equations, and the updated ||F(x)||.
         """
+        if len(delta_x) != self.function.size:
+            raise ValidationError("Newton update dimension does not match the system")
         changed = [j for j, value in enumerate(delta_x) if value]
         if not changed:
             return NewtonPatch((), (), self.norm_f)
@@ -218,12 +245,21 @@ class NewtonTree:
             for row, indices in enumerate(self.function.pattern)
             if any(j in indices for j in changed)
         ]
-        for j in changed:
-            self.x[j] += delta_x[j]
-        for row in rows:
-            self.f[row] = self.function.functions[row](
-                *(self.x[j] for j in self.function.pattern[row])
+        # A variable and the equations that depend on it need not share an index.
+        updated = {j: self.x[j] + delta_x[j] for j in changed}
+        residuals = {
+            row: self.function.functions[row](
+                *(updated.get(j, self.x[j]) for j in self.function.pattern[row])
             )
+            for row in rows
+        }
+        if any(not math.isfinite(v) for v in (*updated.values(), *residuals.values())):
+            raise ValidationError("non-finite Newton update")
+        for j, value in updated.items():
+            self.x[j] = value
+            self.banks["x"][j] = self.fmt.encode(value)
+        for row, value in residuals.items():
+            self.f[row] = value
         self._write_leaves(rows)
         affected: set[int] = set()
         for row in rows:
@@ -250,7 +286,7 @@ class NewtonTree:
             rest = [c for c in range(size) if c not in columns]
             for index, column in enumerate(columns + rest):
                 forward[(index << width) | row] = column
-                inverse[(index << width) | column] = row
+                inverse[(column << width) | row] = index
         return {"pattern_forward": forward, "pattern_inverse": inverse}
 
     def memories(self) -> dict[str, dict[int, int]]:
@@ -299,9 +335,15 @@ def _compile_difference(fmt: FixedFormat, scale: float) -> CompiledFunction:
 
 
 def newton_fd_entry(
-    function: NewtonFunction, fmt: FixedFormat, *, delta: float, max_scale: float
+    function: NewtonFunction,
+    fmt: FixedFormat,
+    *,
+    delta: float,
+    max_scale: float,
+    variables: XorDatabase | None = None,
+    pattern: XorDatabase | None = None,
 ) -> Operation:
-    """O_A2: ``|row, slot>|0> -> |row, slot>|A_{row,slot}>``, with A = F'/(delta*scale) semantics.
+    """O_A2: ``|row, slot>|0> -> |row, slot>|A_{row,slot}>``, with A = J_delta / max_scale.
 
     Each equation is statically specialized to its sparse dependencies (arity variables); the
     variable word selected by slot gets delta added before evaluating f_row, and the difference
@@ -313,23 +355,37 @@ def newton_fd_entry(
         function: The sparse nonlinear system being encoded.
         fmt: Fixed-point format of the variable words and function values.
         delta: Difference step; must be exactly representable and nonzero under fmt.
-        max_scale: Upper bound on the difference-quotient scaling; its product with delta must also be exactly representable.
+        max_scale: Positive bound on the Jacobian entries. Its product with delta must be exactly representable.
+        variables: Optional fixed-point variable bank.
+        pattern: Optional sparse pattern bank, addressed with the equation in the low bits.
 
     Returns:
         Operation: A QRAM-style oracle operation returning difference-quotient matrix elements addressed by (row, slot).
     """
+    finite_real(max_scale, "max_scale", minimum=0, strict=True)
     scale = delta * max_scale
-    if fmt.encode(delta) == 0 or fmt.encode(scale) == 0:
-        raise ValidationError("delta and delta*max_scale must be exactly representable in the fixed-point format")
+    _check_step(fmt, delta)
+    _check_step(fmt, scale)
+    if not function.width:
+        raise ValidationError("quantum Newton queries require at least two equations")
     row_modules = {row: _compile_row(function, row, fmt) for row in range(function.size)}
     parameters = {row: names for row, (_, names) in row_modules.items()}
     helper = _compile_difference(fmt, scale)
     width, delta_raw = function.width, fmt.encode(delta)
     slot_width = max(1, (function.sparsity - 1).bit_length())
-    x_bank = qram_database(width, fmt.width)
-    pattern_bank = qram_database(2 * width, width)
+    x_bank = variables or qram_database(width, fmt.width)
+    pattern_bank = pattern or qram_database(2 * width, width)
     b = Builder(
-        _name("newton_fd_entry", function.pattern, fmt, delta, max_scale),
+        _name(
+            "newton_fd_entry",
+            function.pattern,
+            fmt,
+            delta,
+            max_scale,
+            tuple(op.operation.module.name for op, _ in row_modules.values()),
+            x_bank.operation,
+            pattern_bank.operation,
+        ),
         {
             "row": Bits(width),
             "slot": Bits(slot_width),
@@ -339,17 +395,37 @@ def newton_fd_entry(
         resources_for(
             ("x", x_bank.operation),
             ("pattern", pattern_bank.operation),
-            *(("f" + str(i), cast("Operation", op.operation)) for i, (op, _) in sorted(row_modules.items())),
+            *(
+                ("f" + str(i), cast("Operation", op.operation))
+                for i, (op, _) in sorted(row_modules.items())
+            ),
             ("fd", cast("Operation", helper.operation)),
         ),
         attributes={
             "algorithm": "quantum_newton_fd_jacobian",
             "jacobian_source": "finite_difference",
+            "oracle_paradigm": "reversible_function",
+            "read_ports": '["row", "slot"]',
+            "write_ports": '["value", "status"]',
+            "fixed_width": fmt.width,
+            "fixed_fraction": fmt.fraction,
+            "fixed_signed": fmt.signed,
+            "rounding": "toward_zero",
             "delta": delta,
             "scale": max_scale,
             "correctness": "pending",
         },
     )
+    overflow = b.local("perturbation_overflow", Bits(1))
+
+    def flag_shift(word: Ref, perturbed: Ref) -> None:
+        if fmt.signed:
+            signs = fuse(word[fmt.width - 1], perturbed[fmt.width - 1])
+            with b.control(signs, 2 if delta > 0 else 1):
+                b.x(overflow)
+        else:
+            b.call(compare_words(fmt.width, "lt"), a=perturbed, b=word, flag=overflow)
+
     row_shadow = b.local("row_shadow", Bits(width))
     b.xor(b["row"], row_shadow)
     for row in range(function.size):
@@ -360,7 +436,7 @@ def newton_fd_entry(
             shifted: list[Ref] = []
             selectors: list[Ref] = []
             for k in range(arity):
-                index = b.local(f"r{row}_idx_{k}", Bits(slot_width))
+                index = b.local(f"r{row}_idx_{k}", Bits(width))
                 for bit in range(slot_width):
                     if (k >> bit) & 1:
                         b.x(index[bit])
@@ -378,6 +454,7 @@ def newton_fd_entry(
                 b.xor(word, perturbed)
                 with b.control(b["slot"], k):
                     b.add_const(perturbed.reinterpret("uint"), delta_raw)
+                    flag_shift(word, perturbed)
                 vars_.append(var)
                 originals.append(word)
                 shifted.append(perturbed)
@@ -387,19 +464,31 @@ def newton_fd_entry(
             up_status = b.local(f"r{row}_up_status", Bits(2))
             down_status = b.local(f"r{row}_down_status", Bits(2))
             names = parameters[row]
-            shifted_args = {names[k]: shifted[k] for k in range(arity)}
-            plain_args = {names[k]: originals[k] for k in range(arity)}
-            b.call(cast("Operation", row_modules[row][0].operation), **shifted_args, out=up, status=up_status)  # type: ignore[arg-type]
-            b.call(cast("Operation", row_modules[row][0].operation), **plain_args, out=down, status=down_status)  # type: ignore[arg-type]
-            b.call(cast("Operation", helper.operation), y1=up, y2=down, out=b["value"], status=b["status"])
+            row_op = row_modules[row][0].operation
+            banks = {r.name: f"f{row}__{r.name}" for r in row_op.module.resources}
+            shifted_args = dict(zip(names, shifted, strict=True), out=up, status=up_status)
+            plain_args = dict(zip(names, originals, strict=True), out=down, status=down_status)
+            b._call_views(row_op, banks, shifted_args)
+            b._call_views(row_op, banks, plain_args)
+            diff_status = b.local(f"r{row}_diff_status", Bits(2))
+            diff = cast("Operation", helper.operation)
+            scratch = b.local(f"r{row}_diff", Bits(fmt.width))
+            b.call(diff, y1=up, y2=down, out=scratch, status=diff_status)
+            # Include overflow from the input perturbation itself.
+            for bit in range(2):
+                flags = fuse(up_status[bit], down_status[bit], diff_status[bit], overflow[:bit])
+                b.x(b["status"][bit])
+                with b.control(flags, 0):
+                    b.x(b["status"][bit])
+            b.xor(scratch, b["value"])
+            b.call(diff, y1=up, y2=down, out=scratch, status=diff_status)
             # XOR-semantic cleanup (reverse order): repeating the call with the same arguments XORs out/status back to zero.
-            b.call(cast("Operation", row_modules[row][0].operation), **plain_args, out=down, status=down_status)  # type: ignore[arg-type]
-            b.call(cast("Operation", row_modules[row][0].operation), **shifted_args, out=up, status=up_status)  # type: ignore[arg-type]
+            b._call_views(row_op, banks, plain_args)
+            b._call_views(row_op, banks, shifted_args)
             for k in reversed(range(arity)):
                 with b.control(b["slot"], k):
-                    b.add_const(
-                        shifted[k].reinterpret("uint"), (-delta_raw) % (1 << fmt.width)
-                    )
+                    flag_shift(originals[k], shifted[k])
+                    b.add_const(shifted[k].reinterpret("uint"), (-delta_raw) % (1 << fmt.width))
                 b.xor(originals[k], shifted[k])
                 invoke(b, x_bank.operation, "x", address=vars_[k], data=originals[k])
                 invoke(
@@ -426,18 +515,251 @@ def newton_b_preparation(function: NewtonFunction, angle_width: int) -> StatePre
     Returns:
         StatePreparation: Preparation handle of the signed residual state ``|b>``.
     """
-    n = function.width
-    prep = qram_state_prep(n, angle_width)
-    sign = qram_database(n, 1)
-    b = Builder(
-        _name("newton_b", n, angle_width),
-        {"target": Bits(n + 1), "work": Bits(n + angle_width + 1)},
-        resources_for(("prep", prep.operation), ("sign", sign.operation)),
-        attributes={"algorithm": "newton_signed_residual_tree", "correctness": "pending"},
+    from oracq.algorithms.input_model.oracles import signed_qram_tree
+
+    return signed_qram_tree(
+        function.width,
+        angle_width,
+        dilation=True,
+        algorithm="newton_signed_residual_tree",
+        name=_name("newton_b", function.width, angle_width),
     )
-    invoke(b, prep.operation, "prep", target=b["target"][:n], work=b["work"][: n + angle_width])
-    flag = b["work"][n + angle_width :]
-    invoke(b, sign.operation, "sign", address=b["target"][:n], data=flag)
-    b.z(flag)
-    invoke(b, sign.operation, "sign", address=b["target"][:n], data=flag)
-    return StatePreparation(annotate(b.finish(), "state_prep_isometry", zero_input=True))
+
+
+def _dilated_jacobian(
+    tree: NewtonTree,
+    max_scale: float,
+) -> tuple[SparseAccess, tuple[RegisteredQRAM, ...]]:
+    """Build [0 J; J^T 0] / max_scale using only the dependency pattern and x."""
+    fn, fmt = tree.function, tree.fmt
+    n = fn.width
+    slots = max(1, (fn.sparsity - 1).bit_length())
+    forward: dict[int, int] = {}
+    reverse: dict[int, int] = {}
+    neighbors: list[list[int]] = [[] for _ in range(2 * fn.size)]
+    for i, columns in enumerate(fn.pattern):
+        for k, j in enumerate(columns):
+            forward[i | (k << n)] = j
+            reverse[i | (j << n)] = (1 << slots) | k
+            neighbors[i].append(fn.size + j)
+            neighbors[fn.size + j].append(i)
+    degree = max(map(len, neighbors))
+    if not degree:
+        raise ValidationError("the Jacobian has no variable dependencies")
+    location, location_banks = _location(neighbors, n + 1, degree)
+    variables = register_qram(tree.banks["x"], n, fmt.width)
+    pattern = register_qram(forward, 2 * n, n)
+    lookup = register_qram(reverse, 2 * n, slots + 1)
+    fd = newton_fd_entry(
+        fn,
+        fmt,
+        delta=tree.delta,
+        max_scale=max_scale,
+        variables=variables.database(),
+        pattern=pattern.database(),
+    )
+    b = Builder(
+        _name("newton_dilation", fd, lookup.name),
+        {"row": Bits(n + 1), "column": Bits(n + 1), "data": Bits(fmt.width)},
+        {lookup.name: lookup.type, **resources_for(("fd", fd))},
+    )
+    row = b.local("equation", Bits(n))
+    col = b.local("variable", Bits(n))
+    slot = b.local("slot_valid", Bits(slots + 1))
+    value = b.local("value", Bits(fmt.width))
+    status = b.local("status", Bits(2))
+    sector = b.local("opposite_sectors", Bits(1))
+
+    def compute() -> None:
+        b.xor(b["row"][n], sector)
+        b.xor(b["column"][n], sector)
+        b.xor(b["row"][:n], row)
+        b.xor(b["column"][:n], col)
+        with b.control(b["row"][n]):
+            b.swap(row, col)
+        b.qram(lookup.name, fuse(row, col), slot)
+        invoke(b, fd, "fd", row=row, slot=slot[:slots], value=value, status=status)
+
+    compute()
+    with b.control(fuse(sector, slot[slots], status), 3):
+        b.xor(value, b["data"])
+    with b.adjoint():
+        compute()
+    entry = annotate(
+        b.finish(),
+        "sparse_entry_xor",
+        address_order="row_low",
+        fixed_width=fmt.width,
+        fixed_fraction=fmt.fraction,
+        fixed_signed=fmt.signed,
+        rounding="toward_zero",
+        invalid_arithmetic="entry totalized to zero",
+    )
+    return (
+        SparseAccess(location, entry, n + 1, fmt.width, degree),
+        (*location_banks, variables, pattern, lookup),
+    )
+
+
+@dataclass(frozen=True)
+class NewtonStep:
+    """An immutable Newton linear solve with signed readout and a separate norm probe."""
+
+    solution: SolveResult
+    qrams: tuple[RegisteredQRAM, ...]
+
+    def _circuit(self, program: Program) -> SolveCircuit:
+        program, memory = shared_memory(program, self.qrams)
+        return SolveCircuit(
+            program,
+            tuple((name, tuple(sorted(words.items()))) for name, words in sorted(memory.items())),
+        )
+
+    def circuit(self, *, norm_probe: bool = False) -> SolveCircuit:
+        """Resolve the signal-projected step or the joint Jacobian norm probe."""
+        oracle = self.solution.norm_probe if norm_probe else self.solution.state
+        return self._circuit(oracle.operation.program())
+
+    def physical_values(self, state: RegisterState, probe: RegisterState) -> tuple[float, ...]:
+        """Recover the signed correction from both amplitude-bearing executions."""
+        for result, oracle in ((state, self.solution.state), (probe, self.solution.norm_probe)):
+            if result.registers != oracle.operation.module.registers:
+                raise ValidationError("unexpected Newton readout register layout")
+        success, joint = (
+            math.fsum(abs(z) ** 2 for (_, flags), z in result.amplitudes.items() if flags == 0)
+            for result in (state, probe)
+        )
+        if success > 1 + 1e-10 or joint > success + 1e-10:
+            raise ValidationError("inconsistent Newton success probabilities")
+        success = min(1.0, success)
+        norm = self.solution.recover_norm(success, min(success, joint))
+        return tuple(
+            norm * state.amplitudes.get((i, 0), 0j).real / math.sqrt(success)
+            for i in range(1 << self.solution.state.width)
+        )
+
+    def run_reference(self, *, max_steps: int = 1_000_000) -> tuple[float, ...]:
+        """Execute both circuits and recover the update without a classical linear solve."""
+
+        def run(probe: bool) -> RegisterState:
+            circuit = self.circuit(norm_probe=probe)
+            return simulate(circuit.program, circuit.memory, max_steps=max_steps)
+
+        return self.physical_values(run(False), run(True))
+
+    def tomography(self, shots: int) -> SolveCircuit:
+        """Emit a hybrid count program with two norm probes and one real Hadamard test per index.
+
+        Each measurement uses an independent zero-input preparation. The
+        coordinate tests require O(N * shots) controlled solution queries.
+        """
+        positive_integer(shots, "tomography.shots")
+        state = self.solution.state
+        probe = self.solution.norm_probe
+        b = Builder(
+            _name("newton_readout", state.operation, shots),
+            {"dummy": Bits(1)},
+            resources_for(("solve", state.operation), ("probe", probe.operation)),
+        )
+        outputs = ["success", "joint"]
+        for key, op, prefix in zip(
+            outputs, (state.operation, probe.operation), ("solve", "probe"), strict=True
+        ):
+            b.sample(
+                op,
+                "signal",
+                key,
+                shots=shots,
+                value=0,
+                resources={r.name: prefix + "__" + r.name for r in op.module.resources},
+            )
+        for i in range(1 << state.width):
+            test = Builder(
+                _name("newton_coordinate", state.operation, i),
+                {
+                    "control": Bits(1),
+                    "target": Bits(state.width),
+                    "signal": Bits(state.signal_qubits),
+                },
+                {r.name: r.type for r in state.operation.module.resources},
+            )
+            test.h(test["control"])
+            with test.control(test["control"], 0):
+                for bit in range(state.width):
+                    if (i >> bit) & 1:
+                        test.x(test["target"][bit])
+            with test.control(test["control"]):
+                invoke(test, state.operation, target=test["target"], signal=test["signal"])
+            test.h(test["control"])
+            outputs.append(f"real_{i}")
+            b.sample(
+                test.finish(),
+                "control",
+                outputs[-1],
+                shots=shots,
+                value=0,
+                resources={r.name: "solve__" + r.name for r in state.operation.module.resources},
+            )
+        return self._circuit(b.finish_hybrid(*outputs))
+
+    def update_from_counts(self, counts: Mapping[str, int], shots: int) -> tuple[float, ...]:
+        """Decode tomography counts. Inconsistent or empty success counts need more shots."""
+        positive_integer(shots, "tomography.shots")
+        keys = [f"real_{i}" for i in range(1 << self.solution.state.width)]
+        if set(counts) != {"success", "joint", *keys} or any(
+            type(v) is not int or not 0 <= v <= shots for v in counts.values()
+        ):
+            raise ValidationError("invalid Newton tomography counts")
+        success = counts["success"] / shots
+        norm = self.solution.recover_norm(success, counts["joint"] / shots)
+        return tuple((2 * counts[key] / shots - 1) * norm / math.sqrt(success) for key in keys)
+
+
+def newton_linear_step(
+    tree: NewtonTree,
+    *,
+    spectrum: SpectralPromise,
+    max_scale: float = 1.0,
+    epsilon: float = 0.05,
+) -> NewtonStep:
+    """Assemble a CKS solve for J_delta dx = -F(x) at a frozen tree snapshot.
+
+    Supply spectral bounds on the unscaled fixed-point Jacobian and an entry
+    bound ``max_scale``. Arithmetic failures give zero entries in the dilation.
+    The inverse-polynomial error budget excludes differencing, arithmetic,
+    residual angles, and sampling error. The tree remains unchanged.
+    """
+    from oracq.algorithms.qode.planning import ErrorBudget
+
+    finite_real(max_scale, "max_scale", minimum=0, strict=True)
+    if not tree.function.width or not tree.fmt.signed:
+        raise ValidationError(
+            "Newton linear steps require a signed format and at least two equations"
+        )
+    if not tree.norm_f:
+        raise ValidationError("zero residual has no normalized Newton right-hand side")
+    if any(tree.fmt.decode(tree.banks["x"][i]) != x for i, x in enumerate(tree.x)):
+        raise ValidationError("Newton variables must be exactly representable for a linear step")
+    access, banks = _dilated_jacobian(tree, max_scale)
+    n = tree.function.width
+    rhs = newton_b_preparation(tree.function, tree.angle_width)
+    # The upper sector contains -F(x). The inverse places the correction in the lower sector.
+    angles = register_qram(tree.banks["f_angles"], n, tree.angle_width, name="angles")
+    signs = register_qram([int(value > 0) for value in tree.f], n, 1, name="table")
+    scaled = SpectralPromise(
+        spectrum.norm_upper / max_scale,
+        spectrum.sigma_min_lower / max_scale,
+        spectrum.evidence,
+    )
+    source = SparseSystem(
+        access, tree.fmt, 1.0, rhs, scaled, diagonal_nonnegative=True, hermitian=True
+    )
+    problem = LinearSystem(
+        sparse=source,
+        physical_width=n,
+        physical_high_value=1,
+        rhs_norm=tree.norm_f / max_scale,
+        data_assumptions=("fixed-point finite differences", "flagged entries set to zero"),
+    )
+    config = ErrorBudget(epsilon).cks(scaled.inverse_bound(access.sparsity))
+    return NewtonStep(make_cks_qlss(config).solve(problem), (*banks, angles, signs))

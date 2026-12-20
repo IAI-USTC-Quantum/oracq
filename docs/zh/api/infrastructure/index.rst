@@ -6,12 +6,14 @@
 
    backends/basis
    backends/originir
+   backends/portable
    backends/pysparq
    backends/quantikz
    backends/strict
    boolean_synthesis
    builder
    circuit
+   cleanup
    estimate
    execution
    hybrid
@@ -32,3 +34,4 @@
    serialization
    validation
    verification
+   verifier

@@ -185,7 +185,11 @@ def abstract_decoder(name: str, syndrome_width: int, error_width: int) -> Decode
             name,
             {"syndrome": Bits(syndrome_width), "error": Bits(error_width)},
             paradigm="reversible_function",
-            attributes={"decoder_role": "syndrome_decode"},
+            attributes={
+                "decoder_role": "syndrome_decode",
+                "read_ports": '["syndrome"]',
+                "write_ports": '["error"]',
+            },
         )
     )
 
@@ -226,7 +230,14 @@ def table_decoder(
                     if (error >> bit) & 1:
                         b.x(b["error"][bit])
     return DecoderOracle(
-        annotate(b.finish(), "reversible_function", implementation="gate_truth_table")
+        annotate(
+            b.finish(),
+            "reversible_function",
+            implementation="gate_truth_table",
+            decoder_role="syndrome_decode",
+            read_ports='["syndrome"]',
+            write_ports='["error"]',
+        )
     )
 
 

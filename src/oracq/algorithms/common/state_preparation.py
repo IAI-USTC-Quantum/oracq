@@ -29,13 +29,18 @@ def extend_initial(prep: StatePreparation, extra_width: int) -> StatePreparation
     Returns:
         StatePreparation: Preparation whose target width is ``prep.width + extra_width``.
     """
+    from oracq.algorithms.input_model.interfaces import checked_state_preparation
+
+    prep = checked_state_preparation(prep)
     b = Builder(
         _name("extend_initial", prep.operation, extra_width),
         {"target": Bits(prep.width + extra_width), "work": Bits(prep.work_width)},
         resources_for(("initial", prep.operation)),
     )
     invoke(b, prep.operation, "initial", target=b["target"][: prep.width], work=b["work"])
-    return StatePreparation(annotate(b.finish(), "state_prep_isometry", zero_input=True))
+    return StatePreparation(
+        annotate(b.finish(), "state_prep_isometry", clean_work=True, zero_input=True)
+    )
 
 
 def select_subspace(

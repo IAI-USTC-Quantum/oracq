@@ -417,6 +417,8 @@ def _diagonal_unitary(angles, name):
 
 
 def verify_hadamard(report):
+    from oracq import UnitaryView
+
     # Single-qubit phase gate acting on |1>: expectation e^{i*theta}
     for angle in (0.6, -1.1):
         unitary = _phase_unitary(angle / (2 * math.pi))
@@ -427,7 +429,7 @@ def verify_hadamard(report):
             ("imag", math.sin(angle)),
         ):
             program = hadamard_test(
-                unitary, basis_state(1, 1), component=component
+                UnitaryView(unitary), basis_state(1, 1), component=component
             ).program()
             marginals = _readout_marginals(program, "probe")
             worst = max(
@@ -455,7 +457,7 @@ def verify_hadamard(report):
         ("real", expected_value.real),
         ("imag", expected_value.imag),
     ):
-        program = hadamard_test(unitary, preparation, component=component).program()
+        program = hadamard_test(UnitaryView(unitary), preparation, component=component).program()
         marginals = _readout_marginals(program, "probe")
         worst = max(
             abs(dist.get(0, 0.0) - dist.get(1, 0.0) - expected)

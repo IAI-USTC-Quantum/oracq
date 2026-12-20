@@ -34,8 +34,6 @@ from oracq.infrastructure.ir import (
 from oracq.infrastructure.validation import validate
 
 if TYPE_CHECKING:
-    from oracq.algorithms.input_model.operators import BlockEncoding
-    from oracq.algorithms.input_model.oracles import StatePreparation
     from oracq.infrastructure.estimate import ResourceEstimate
 
 RegisterSpec: TypeAlias = dict[str, RegType]
@@ -53,43 +51,6 @@ class Operation:
 
     module: Module
     dependencies: tuple[Module, ...] = ()
-
-    def unitary(self) -> Operation:
-        """Full-register unitary action of the RIR operation; does not claim any target matrix is itself unitary.
-
-        Returns:
-            Operation: returns itself unchanged; an RIR operation is itself unitary evolution on the full register space.
-        """
-        return self
-
-    def state_preparation(self) -> StatePreparation:
-        """Prepare U|0> with the full public register space as target.
-
-        Returns:
-            StatePreparation: state preparation object obtained by wrapping this operation via ``from_unitary``.
-        """
-        from oracq.algorithms.input_model.oracles import StatePreparation
-
-        return StatePreparation.from_unitary(self)
-
-    def block_encoding(self) -> BlockEncoding:
-        """Trivial alpha=1, zero-signal block encoding of the full unitary itself; keeps the original module calls.
-
-        Returns:
-            BlockEncoding: trivial block encoding with scaling factor 1.0 and a zero-width signal register.
-        """
-        from oracq.algorithms.input_model.operators import _name, block_encoding
-        from oracq.algorithms.input_model.oracles import invoke, resources_for
-        from oracq.infrastructure.ir import Bits
-
-        prep = self.state_preparation()
-        b = Builder(
-            _name("unitary_as_be", self),
-            {"target": Bits(prep.width), "signal": Bits(0)},
-            resources_for(("unitary", prep.operation)),
-        )
-        invoke(b, prep.operation, "unitary", target=b["target"], work=b["signal"])
-        return block_encoding(b.finish(), alpha=1.0)
 
     @classmethod
     def from_program(cls, program: Program) -> Operation:

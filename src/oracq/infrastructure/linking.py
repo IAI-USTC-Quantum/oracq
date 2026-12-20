@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import NoReturn, cast
 
@@ -91,6 +91,7 @@ class BindingReport:
     remaining: tuple[OracleRequirement, ...]
     resources: tuple[Resource, ...]
     issues: tuple[BindingIssue, ...] = ()
+    scoped_capture_plan: dict[str, dict[str, list[object]]] | None = None
 
     @property
     def ok(self) -> bool:
@@ -108,6 +109,21 @@ class BindingResult:
 
     program: Program | None
     report: BindingReport
+
+    def snapshot_image(
+        self, memory: Mapping[str, Sequence[int] | Mapping[int, int]], *, max_words: int = 1 << 20
+    ) -> dict[str, list[int]]:
+        """Materialize a bounded dense little-endian snapshot for the verifier."""
+        from oracq.infrastructure.execution import check_memory
+
+        program = self.require()
+        if self.report.remaining:
+            raise ValidationError("snapshot export requires a closed program")
+        sizes = {r.name: 1 << r.type.address_width for r in program.main.resources}
+        if set(memory) != set(sizes) or sum(sizes.values()) > max_words:
+            raise ValidationError("snapshot needs exactly the declared banks within max_words")
+        cells = check_memory(program, memory)
+        return {name: [cells[name].get(i, 0) for i in range(size)] for name, size in sizes.items()}
 
     def require(self) -> Program:
         """Obtain the program when binding succeeded, otherwise raise the structured issues."""
@@ -159,10 +175,49 @@ def bind_with_report(
             (formal.name, logical_names.get(actual, actual))
             for formal, actual in zip(linked.module_map[call.module].resources, call.resources, strict=True)
         )))
-    return BindingResult(linked, BindingReport(
-        digest, hashlib.sha256(dumps(linked).encode()).hexdigest(), entries, tuple(connections),
-        unresolved(linked), linked.main.resources,
-    ))
+    return BindingResult(
+        linked,
+        BindingReport(
+            digest,
+            hashlib.sha256(dumps(linked).encode()).hexdigest(),
+            entries,
+            tuple(connections),
+            unresolved(linked),
+            linked.main.resources,
+            scoped_capture_plan=scoped_capture_plan(source, linked),
+        ),
+    )
+
+
+def scoped_capture_plan(source: Program, linked: Program) -> dict[str, dict[str, list[object]]]:
+    """Map original caller/callee edges to original indices or caller-local banks."""
+    plan: dict[str, dict[str, list[object]]] = {}
+    for caller in source.modules:
+        before = tuple(calls(caller.body))
+        if not before:
+            continue
+        after = tuple(calls(linked.module_map[caller.name].body))
+        banks = {r.name: r.type for r in linked.module_map[caller.name].resources}
+        for original, bound in zip(before, after, strict=True):
+            old = source.module_map[original.module].resources
+            new = linked.module_map[original.module].resources
+            if old == new:
+                continue
+            layout: list[object] = []
+            for formal, actual in zip(new, bound.resources, strict=True):
+                if formal in old:
+                    layout.append(old.index(formal))
+                else:
+                    bank = banks[actual]
+                    layout.append(
+                        dict(
+                            name=actual,
+                            address_width=bank.address_width,
+                            data_width=bank.data_width,
+                        )
+                    )
+            plan.setdefault(caller.name, {})[original.module] = layout
+    return plan
 
 
 def calls(nodes: tuple[Instruction, ...] | None) -> Iterator[Call | Sample]:
@@ -282,7 +337,12 @@ def capability_table(program: Program) -> dict[str, dict[str, bool]]:
         result: dict[str, bool] = {
             cap: cast(bool, attrs.get(cap, True)) for cap in ("supports_adjoint", "supports_controlled")
         }
-        if (program.version == HYBRID_VERSION and name == program.entry) or any(stores(module.body)):
+        if (
+            (program.version == HYBRID_VERSION and name == program.entry)
+            or attrs.get("cleanup_mode") == "mbu_phase_tracked"
+            or attrs.get("work_mode") == "purification_env"
+            or any(stores(module.body))
+        ):
             result = {cap: False for cap in result}
         for call in calls(module.body):
             child = infer(call.module)
@@ -341,7 +401,20 @@ def bind(program: Program | Operation, bindings: dict[str, Binding | Operation])
             raise ValidationError(f"module name conflict among bound implementations: {module.name}")
         modules[module.name] = module
 
-    for slot, item in bindings.items():
+    # Resolve declarations introduced by other providers before replacing any
+    # wrappers. Imported capture names belong to another program's namespace.
+    for _, item in sorted(bindings.items()):
+        provider = item.operation if isinstance(item, Binding) else item
+        for module in provider.program().modules:
+            if module.name not in program.module_map and capture_map(module):
+                module = replace(
+                    module,
+                    attributes=tuple(
+                        pair for pair in module.attributes if pair[0] != "binding_captures"
+                    ),
+                )
+            add(module)
+    for slot, item in sorted(bindings.items()):
         if slot not in modules or modules[slot].body is not None:
             reject("BIND_TARGET", slot, "open declaration", slot, f"binding target is not an open declaration: {slot}")
         declaration = modules[slot]
@@ -351,29 +424,45 @@ def bind(program: Program | Operation, bindings: dict[str, Binding | Operation])
         target = implementation.module
         if target.name == slot:
             reject("BIND_NAME", slot, "distinct implementation name", target.name, "the implementation must use a module name different from the declaration slot")
-        if tuple(r.type for r in target.registers) != tuple(r.type for r in declaration.registers):
-            reject("BIND_SIGNATURE", slot, [asdict(r) for r in declaration.registers], [asdict(r) for r in target.registers], f"register type or width mismatch for {slot}; regenerate the algorithm for shape changes")
+        if target.registers != declaration.registers:
+            reject(
+                "BIND_SIGNATURE",
+                slot,
+                [asdict(r) for r in declaration.registers],
+                [asdict(r) for r in target.registers],
+                f"register name, type or width mismatch for {slot}; regenerate the algorithm for shape changes",
+            )
         expected, offered = dict(declaration.attributes), dict(target.attributes)
-        for key in ("be_alpha", "fixed_width", "fixed_fraction", "fixed_signed", "rounding"):
-            if key in expected and offered.get(key) != expected[key]:
+        structural = {
+            "oracle_paradigm",
+            "implementation_status",
+            "supports_adjoint",
+            "supports_controlled",
+            "zero_input",
+            "clean_work",
+            "binding_captures",
+        }
+        for key in sorted(expected.keys() - structural):
+            if offered.get(key) != expected[key] or isinstance(expected[key], bool) != isinstance(
+                offered.get(key), bool
+            ):
                 reject("BIND_ATTRIBUTE", slot, {key: expected[key]}, {key: offered.get(key)}, f"{key} mismatch for {slot}; regenerate the algorithm with the new constants")
         for key in ("zero_input", "clean_work"):
-            # Historic annotations left at their default are still bindable; explicitly contradictory declarations cannot be overridden by a wrapper module.
-            if expected.get(key) is True and offered.get(key) is False:
-                reject("BIND_PROMISE", slot, {key: True}, {key: False}, f"conflicting {key} declarations for {slot}")
+            if key in expected and offered.get(key) is not expected[key]:
+                reject(
+                    "BIND_PROMISE",
+                    slot,
+                    {key: expected[key]},
+                    {key: offered.get(key)},
+                    f"conflicting {key} declarations for {slot}",
+                )
         role = offered.get("oracle_paradigm")
-        if (
-            role
-            and role != expected["oracle_paradigm"]
-            and expected["oracle_paradigm"] != "unitary"
-        ):
+        if role != expected["oracle_paradigm"]:
             reject("BIND_ROLE", slot, expected["oracle_paradigm"], role, f"oracle paradigm mismatch for {slot}")
         provided_caps = capabilities(implementation.program())
         for capability in ("supports_adjoint", "supports_controlled"):
             if expected.get(capability, True) and not provided_caps[capability]:
                 reject("BIND_CAPABILITY", slot, capability, False, f"{slot} lacks the required capability {capability}")
-        for module in (*implementation.dependencies, target):
-            add(module)
         explicit = binding.resources or {}
         if set(explicit) - {r.name for r in target.resources}:
             raise ValidationError("binding contains an unknown resource formal parameter")

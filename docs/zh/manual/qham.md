@@ -143,7 +143,7 @@ bindings = structured_fd_bindings(space, u_in)
 model = qham_input_model(plan, bindings, eta=-0.4)
 ```
 
-参考差分支持周期和零延拓 Dirichlet；结构化移位实现当前要求各轴长度为二次幂的周期网格。其他离散化、边界或已知系数实现可通过同样的端口绑定提供。物理坐标的解释属于离散化层，QODE 只消费 V 上的线性数据。
+[笛卡尔网格](scientific-inputs.md)支持任意轴长，以及周期或逐面混合的 Dirichlet、Neumann 和 Robin 边界。周期且各轴长度为二的幂时使用专用移位实现，其余布局使用受控带状算子和可逆索引。傅里叶微分要求相应轴周期且长度为二的幂。非零边界数据需通过 `PDEProblem` 纳入仿射源项。
 
 ## 5. 初态不能逐块随便归一化
 

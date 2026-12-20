@@ -64,7 +64,7 @@ print(result.physical_values())  # approximately (1.64, -0.82) for this polynomi
 相互独立；它们也是 PDE 使用的[共用初态输入](../api/algorithms/input_model/initial.rst)。
 `ArrayInput` 接受物理分量的一维数组；具名映射为每个分量提供一个样本，
 如 `{"u": [2], "v": [-1]}`。门编码支持有符号及复数初态；内置 QRAM
-旋转树支持非负实数振幅。自定义制备可以通过 `OracleInput` 提供物理范数和内存。
+旋转树配合相位表支持带符号和复数振幅。自定义制备可以通过 `OracleInput` 提供物理范数和内存。
 
 已有 block encoding 可替换显式矩阵：
 
@@ -114,7 +114,8 @@ assert qram_instance.circuit().resource_estimate().qram_total > 0
 | `taylor`（默认） | `taylor_degree` | 有限多项式，已知归一化支持 `physical_values()` |
 | `lchs` | `plan` 中的 `QuadraturePlan` | 需要 `dissipative=True`；求积和 Hamiltonian 模拟误差单独评估 |
 | `cbmd` | `plan` 中的 `ContourPlan` | 需要 `dissipative=True`；辅助极点贡献及无穷级数尾项仍未生成 |
-| `schrodingerization` | `plan` 中的 `SchrodingerPlan` | 调用方验证辅助网格和物理恢复区域 |
+| `schrodingerization` | `plan` 中的 `SchrodingerPlan` | 实例检查恢复窗口，空间误差需另行检查。 |
+| `qsvt` | `epsilon` | 需要反厄米生成元声明 |
 
 例如复用 LCHS：
 
@@ -137,10 +138,7 @@ assert lchs_instance.prepared.report.ok
 也不会自动平移生成元。`ODEConfig.hamiltonian_function` 可以替换 LCHS、CBMD
 和 Schrödingerization 内部的 Hamiltonian 模拟协议。
 
-这三种方法当前支持条件振幅读出，尚未提供完整的物理幅值恢复契约，因此
-`physical_values()` 会报错。任意外部 `QODESolver` 作为 `method` 传入时也遵守
-此边界。自定义 `ODEMethod.prepare(problem) -> PreparedODE` 可以提供验证过的
-恢复尺度，并复用同一生命周期；自定义算法的配置直接传给算法对象。
+三种方法均可恢复生成线路所表示的有限近似值。LCHS 与 CBMD 使用演化块归一化，Schrödingerization 另乘辅助态范数和选定通道的恢复因子。调用方仍需检查恢复区域和截断误差。外部求解器缺少归一化信息时，`physical_values()` 会报错。
 
 此入口覆盖自治齐次**线性**系统。时变生成元、强迫项及非线性 ODE 需要显式适配。
 现有低层 `QODEProblem`、`QODESolver` 和 `linear_qode` 仍可用于线路组合。

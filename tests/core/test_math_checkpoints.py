@@ -86,7 +86,7 @@ def f(i,z:complex):
         programs = [compile_function(source, fmt=FixedFormat(6, 2), config=MathConfig(checkpoint_size=size)).program()
                     for size in (0, 2)]
         before, after = [estimate_resources(program) for program in programs]
-        self.assertLess(after.qubits + after.mcx_ancilla, before.qubits + before.mcx_ancilla)
+        self.assertLess(after.qubits, before.qubits)
         self.assertGreater(after.toffoli, before.toffoli)
         for size in (-1, True, 1025):
             with self.assertRaises(ValidationError):

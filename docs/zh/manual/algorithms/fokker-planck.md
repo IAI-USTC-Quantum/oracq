@@ -12,16 +12,18 @@ $$
 p'=-\partial_x(a\,p)+\partial_{xx}(D\,p).
 $$
 
-本模块在均匀网格上做零通量有限体积离散，得到列和为零的离散生成元 $G$（约定 $p'=Gp$）；$G$ 经显式 Pauli 展开成为 {obj}`BlockEncoding <oracq.algorithms.input_model.operators.BlockEncoding>` 后组装 {obj}`QODEProblem <oracq.algorithms.qode.ode.QODEProblem>` / {obj}`LinearODE <oracq.algorithms.qode.ode_models.LinearODE>`，交给现有线性 ODE 求解器（LCHS 等）。生成元的耗散性是输入模型的声明，不由语言证明。模块同时提供纯 Python 的经典见证工具（矩阵指数、Euler 演化、矩、离散与连续稳态参考），用于数值对拍。
+守恒的有限体积离散产生列和为零的生成元 $G$。`evolution` 用稀疏 QRAM 访问，支持需要补位的网格。点数为二的幂的小网格还可通过 `generator_encoding` 使用 Pauli 展开。两条路径求解 $p'=Gp$ 时都使用密度振幅。
 
 ## 接口与输入模型
 
 ```python
 FokkerPlanckProblem(drift, diffusion, grid)
-problem.generator_matrix() / generator_encoding() / qode_problem(initial=None)
+problem.generator_matrix() / generator_encoding() / qode_problem(initial=None, *, shift=0.0)
 problem.linear_ode(initial=None)
-sde_state_preparation(probabilities, *, implementation="gate", angle_width=8, work_width=0)
-sde_state_angles(probabilities, *, angle_width=8)
+problem.evolution(probabilities, time, *, angle_width=16, shift=0.0)
+FokkerPlanckProblem.from_mesh(grid, drift, diffusion, *, first_center=0.0)
+sde_state_preparation(probabilities, *, implementation="gate", encoding="sampling", angle_width=8, work_width=0)
+sde_state_angles(probabilities, *, angle_width=8, encoding="sampling")
 matrix_exponential(matrix, time=1.0)
 evolve_distribution(matrix, initial, time, *, steps=None)
 distribution_moments(points, probabilities, orders=(1, 2))
@@ -31,18 +33,24 @@ boltzmann_distribution(problem)
 
 API 入口：{obj}`FokkerPlanckProblem <oracq.algorithms.qode.sde.FokkerPlanckProblem>`、{obj}`sde_state_preparation <oracq.algorithms.qode.sde.sde_state_preparation>`、{obj}`sde_state_angles <oracq.algorithms.qode.sde.sde_state_angles>`、{obj}`matrix_exponential <oracq.algorithms.qode.sde.matrix_exponential>`
 
-- {obj}`FokkerPlanckProblem <oracq.algorithms.qode.sde.FokkerPlanckProblem>`：input model 为 CP（漂移、扩散与网格坐标直接参数化），产出 BE + SP。`drift` / `diffusion` 可为常量或逐点向量（扩散要求 $D\ge 0$），`grid` 须是严格递增的均匀网格；派生属性 `points`、`spacing`、`size`、`width`（网格点数须为二的幂）。
-- {obj}`generator_encoding() <oracq.algorithms.input_model.qham.generator_encoding>`：显式 Pauli 展开的小网格 BE，仅支持 `width <= 5`（不超过 32 点），大实例需要访问 oracle，不宣称量子加速。
-- `qode_problem(initial=None)`：返回 `QODEProblem`（`dissipative=True`，`evidence="fokker_planck_zero_flux_finite_volume; dissipative caller-declared"`），默认初态为均匀叠加。
+- `FokkerPlanckProblem` 接受严格递增均匀网格上的常数或逐点漂移与非负扩散系数。
+- `generator_encoding()` 最多支持 32 个点。更大网格用 `problem.evolution(probabilities, time, angle_width=16, shift=0.0)` 构造含 QRAM 快照和初态密度范数的 `EvolutionProblem`，交给 `qode_solve` 求解。物理读出会还原平移因子。
+- `qode_problem` 只接受按密度编码的演化输入。用 `sde_state_preparation(p, encoding="density")` 制备与 p 成正比的振幅，QRAM 角表也要传相同的编码。采样模式使用平方根振幅。零通量不保证欧氏耗散性。可显式指定 `shift`，求解后乘以 `exp(shift*t)`。
 - `linear_ode(initial=None)`：同一问题 $u'=-Au$（$A=-G$）的 `LinearODE` 视图，label 为 `"fokker_planck_minus_A"`。
 - {obj}`sde_state_preparation <oracq.algorithms.qode.sde.sde_state_preparation>`：把离散分布编码为幅度 $\sqrt{p_i}$ 的 {obj}`StatePreparation <oracq.algorithms.input_model.oracles.StatePreparation>`，`"gate"` 为复用旋转实现、`"qram"` 为 QRAM 角表实现（配 {obj}`sde_state_angles <oracq.algorithms.qode.sde.sde_state_angles>` 生成绑定数据）。
 - 经典见证工具：{obj}`matrix_exponential <oracq.algorithms.qode.sde.matrix_exponential>`（缩放平方 + Taylor）、{obj}`evolve_distribution <oracq.algorithms.qode.sde.evolve_distribution>`（矩阵指数精确或显式 Euler）、{obj}`distribution_moments <oracq.algorithms.qode.sde.distribution_moments>`、{obj}`stationary_distribution <oracq.algorithms.qode.sde.stationary_distribution>` / {obj}`boltzmann_distribution <oracq.algorithms.qode.sde.boltzmann_distribution>`。
 
 ## 实现要点
 
-离散化在相邻网格点之间的面上进行，面上系数取两点平均；前向 / 后向速率分别为 $\bigl(\tfrac{a}{2}+\tfrac{D}{h}\bigr)/h$ 与 $\bigl(\tfrac{a}{2}-\tfrac{D}{h}\bigr)/h$，按守恒形式写入 $G$，使每一列的和恰好为零（零通量边界）。离散稳态有精确闭式：相邻点比值为 $(1+u)/(1-u)$，其中 $u=ah/(2D)$ 为面上的有效网格 Péclet 数；$|u|\ge 1$ 时中心差分稳态不再为正，直接抛错。连续稳态参考 $p\propto\exp(\int a/D\,dx)$ 的离散相邻比值为 $e^{2u}$，与离散稳态相差 $O(h^2)$。
+记面上漂移为 $\bar a=(a_j+a_{j+1})/2$。Itô 通量为
 
-耗散声明与初值范数经 `QODEProblem` 的 `evidence` / `dissipative` 字段进入求解协议（见 [QODE 问题对象与协议](qode-problem.md)）；QRAM 态制备只接受非负实幅度，带符号或复相位需另行实现。
+$$
+J_{j+1/2}=\bar a(p_j+p_{j+1})/2-(D_{j+1}p_{j+1}-D_jp_j)/h.
+$$
+
+每个内面给相邻两个单元带来相反增量。零通量下相邻密度之比为 $(D_j+\bar a h/2)/(D_{j+1}-\bar a h/2)$。稳态求解要求分子和分母都为正。扩散系数为正时，连续稳态参考正比于 $\exp(\int a/D\,dx)/D$。
+
+稀疏生成元的耗散性检查使用对称部分的行和上界，并计入 QRAM 量化误差。该充分条件可能拒绝实际耗散的问题。通用 `ArrayInput` 支持带符号和复数数据，概率输入则要求非负。
 
 ## 验证方案
 
@@ -94,14 +102,14 @@ PYTHONPATH=src python tests/verification/verify_nt_qlss_sde.py
 
 本节为 ode 组对 `QODEProblem` 消费链路的补充验证（与上一节 nt_qlss_sde 组的输入模型验证并列），见 `tests/verification/verify_ode.py`。经典参考全部独立：`scipy.linalg.expm` 与库内纯 Python `sde.matrix_exponential` 互证、numpy 逐分支 LCHS 仿真；量子程序在真实后端 reference 与 OriginIR-ext 上执行。
 
-**实验设计**：4 点 OU 网格（$\theta=1$、$D=0.5$、网格 $(-1.5,-0.5,0.5,1.5)$）零通量离散生成元经 `generator_encoding()`（显式 Pauli 展开 BE）与 `qode_problem(initial)`（Boltzmann 根振幅初态、`dissipative=True`）组装为 `QODEProblem`，由 `linear_qode("lchs")`（Cauchy cutoff=2、Taylor degree 2）的 `solve` 求解 $t=0.3$；后选择块对照 $L+iH$ 分解的独立仿真与精确传播子。
+**实验设计**：4 点 OU 网格（$\theta=1$、$D=0.5$、网格 $(-1.5,-0.5,0.5,1.5)$）零通量离散生成元经 `generator_encoding()`（显式 Pauli 展开 BE）与 `qode_problem(initial, shift=1.0)`（Boltzmann 密度振幅初态与单位平移、`dissipative=True`）组装为 `QODEProblem`，由 `linear_qode("lchs")`（Cauchy cutoff=2、Taylor degree 2）的 `solve` 求解 $t=0.3$；后选择块对照 $L+iH$ 分解的独立仿真与精确传播子。
 
 **关键指标**：
 
 | 案例 | 规模 | 路径 | 指标 | 数值 |
 |---|---|---|---|---|
-| lchs-fokker-planck-ou | 16 量子位 | reference、originir | 实现误差（对独立仿真） | 1.1e-16 |
-| 同上 | | | 方法误差（求积+Taylor 余项，信息性） | 7.9e-2 |
+| lchs-fokker-planck-ou | 4 个单元 | reference、originir | 实现误差（对独立仿真） | 6.0e-17 |
+| 同上 | | | 方法误差（求积+Taylor 余项，信息性） | 9.95e-3 |
 | 同上 | | | 两个经典参考互证（scipy vs sde 矩阵指数） | 1.1e-16 |
 | 同上 | | | `qode_dissipative_promise` 透传 | True |
 

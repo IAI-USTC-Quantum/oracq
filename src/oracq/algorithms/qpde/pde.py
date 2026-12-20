@@ -11,6 +11,7 @@ from oracq.algorithms.input_model.oracles import (
     StateOracle,
     StatePreparation,
 )
+from oracq.algorithms.qode.ode import QODEProblem, QODESolver
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,14 @@ class DiscretePDE:
     generator: BlockEncoding
     initial: StatePreparation
     label: str = "linear_pde"
+    dissipative: bool | None = None
+    initial_norm: float | None = None
+
+    def quantum_problem(self) -> QODEProblem:
+        """Expose the legacy spatial result to the checked evolution interface."""
+        return QODEProblem(
+            self.generator, self.initial, self.dissipative, self.initial_norm, self.label
+        )
 
 
 def make_qpde(
@@ -48,8 +57,9 @@ def make_qpde(
     def generate(problem: object, final_time: float) -> StateOracle:
         """Discretize the problem object and hand it to the linear solve protocol for evolution."""
         discrete = discretizer(problem)
-        result = qode(discrete.generator, discrete.initial, final_time)
-        return result
+        if isinstance(qode, QODESolver):
+            return qode.solve(discrete.quantum_problem(), final_time)
+        return qode(discrete.generator, discrete.initial, final_time)
 
     return generate
 

@@ -6,6 +6,14 @@ The algorithm library is organized into ten subpackages by purpose: `input_model
 
 | Subpackage | File | Implementation and scope |
 |---|---|---|
+| input_model | [`manifest.py`](../../api/algorithms/input_model/manifest.rst) | Serializable scientific contracts, roles and evidence |
+| input_model | [`geometry.py`](../../api/algorithms/input_model/geometry.rst) | Cartesian grids, mixed faces and classical reference rows |
+| input_model | [`discretization.py`](../../api/algorithms/input_model/discretization.rst) | Controlled stencil bands and spectral derivatives |
+| input_model | [`graph_mesh.py`](../../api/algorithms/input_model/graph_mesh.rst) | Sparse CSR and ELLPACK operators, zero-default QRAM |
+| input_model | [`fields.py`](../../api/algorithms/input_model/fields.rst) | Gate, QRAM and compiled diagonal fields |
+| input_model | [`polynomial.py`](../../api/algorithms/input_model/polynomial.rst) | Polynomial differential operators and equation syntax |
+| input_model | [`linearization.py`](../../api/algorithms/input_model/linearization.rst) | Homotopy lifting plan and multilinear ports |
+| qode | [`planning.py`](../../api/algorithms/qode/planning.rst) | Evolution error allocation, resource choices and hybrid readout |
 | input_model | [`contracts.py`](../../api/algorithms/input_model/contracts.rst) | Checkable input contracts: oracle capabilities/specifications, protocol contracts, and acceptance reports |
 | input_model | [`operators.py`](../../api/algorithms/input_model/operators.rst) | BlockEncoding class and basic compositions such as identity/product/scale/LCU |
 | input_model | [`oracles.py`](../../api/algorithms/input_model/oracles.rst) | The four oracle paradigms XorDatabase, StatePreparation, StateOracle, SparseAccess and the abstract/gate/qram factories |
@@ -33,7 +41,7 @@ The algorithm library is organized into ten subpackages by purpose: `input_model
 | common | [`integration.py`](../../api/algorithms/common/integration.rst) | Heinrich quantum summation and numerical integration |
 | qlss | [`qlss.py`](../../api/algorithms/qlss/qlss.rst) | Problem contracts, Costa walk/filter, and the CKS base Chebyshev/LCU routes |
 | qlss | [`vtaa_cks.py`](../../api/algorithms/qlss/vtaa_cks.rst) | CKS §5 variable-time amplitude amplification: QSP verdict clock, banded inverse LCU, Ambainis nested amplification, and A' uncomputation |
-| qnlss | [`newton.py`](../../api/algorithms/qnlss/newton.rst) | Quantum Newton method: M_F data structure, differenced Jacobian oracle |
+| qnlss | [`newton.py`](../../api/algorithms/qnlss/newton.rst) | [Newton correction](newton.md) with a sparse Jacobian, norm probe and signed readout |
 | qnlss | [`carleman.py`](../../api/algorithms/qnlss/carleman.rst) | Finite-order Carleman tensor lifting for polynomial ODEs |
 | qode | [`ode.py`](../../api/algorithms/qode/ode.rst) | QODE protocol and Euler history assembly; concrete methods live in separate files |
 | qode | [`ode_models.py`](../../api/algorithms/qode/ode_models.rst) | Hermitian anti-Hermitian decomposition and the LinearODE shared input model |
