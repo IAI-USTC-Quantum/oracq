@@ -2,9 +2,9 @@
 
 **English** · <a href="../zh/development/roadmap.html">简体中文</a>
 
-This round first reorganizes code and documentation, then expands a batch of
-algorithms that can actually generate circuits. All work happens inside the
-oracq repository, preserving existing uncommitted changes.
+> **Looking for the forward-looking ecosystem plan?** See the public [Strategic Roadmap](../roadmap.md) covering reproducible oracle comparison, FTQC 2.0 measurement-based uncomputation verification, verifiable AI-driven compilation, and interoperability with [OracqVerify](https://quantum-atlas-ai.github.io/OracqVerify/).
+
+This page tracks the completed internal reorganization and algorithm-expansion panel inside the `oracq` repository.
 
 | Stage | Scope | Status |
 |---|---|---|

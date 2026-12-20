@@ -2,6 +2,8 @@
 
 **English** · <a href="../zh/manual/compiler-verification.html">简体中文</a>
 
+> **Part of the Verified FTQC Stack:** `CompilerVerifier` bridges OracQ's Python compilers and untrusted/search-generated optimizations to the independent Lean&nbsp;4 proof kernel in [OracqVerify](https://quantum-atlas-ai.github.io/OracqVerify/). See the [Strategic Roadmap](../roadmap.md) for planned extensions to modular equivalence checking, MBU verification, and tail-bound certificates.
+
 A valid [RIR](../reference/rir.md) file can still contain the wrong arithmetic,
 a missing control or an incorrect angle. Translation validation checks the
 actual output against an independently supplied input and contract. Pick the

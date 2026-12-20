@@ -1,5 +1,779 @@
-body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
-.content { max-width: 58rem; }
-.main .content article { line-height: 1.8; }
-table.docutils { font-size: .94rem; }
-pre, code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+@font-face {
+  font-family: "DM Sans";
+  src: url("fonts/dm-sans.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("fonts/instrument-serif.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --oq-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --oq-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --oq-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --oq-surface: #fffefb;
+  --oq-surface-subtle: #f4f2eb;
+  --oq-line: #d8d9ce;
+  --oq-line-strong: #b7c2cc;
+  --oq-ink: #16293d;
+  --oq-ink-soft: #445363;
+  --oq-accent: #1d4d85;
+  --oq-accent-strong: #13365e;
+  --oq-verify: #17665b;
+  --oq-verify-soft: #e7f3ef;
+  --oq-card-dark: #13283f;
+  --oq-card-dark-line: #345373;
+  --oq-card-dark-fg: #edf4fb;
+  --oq-card-dark-muted: #bdd0e4;
+  --oq-glow: #b8dcff;
+  --oq-lime: #d3f3ad;
+}
+
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]) {
+    --oq-surface: #141f2d;
+    --oq-surface-subtle: #182536;
+    --oq-line: #26384c;
+    --oq-line-strong: #37506c;
+    --oq-ink: #eaf2fa;
+    --oq-ink-soft: #b1c2d4;
+    --oq-accent: #8ec2ff;
+    --oq-accent-strong: #5ca2f5;
+    --oq-verify: #6dd4bf;
+    --oq-verify-soft: #13302d;
+    --oq-card-dark: #0c1a2a;
+    --oq-card-dark-line: #2e4b6b;
+  }
+}
+
+body[data-theme="dark"] {
+  --oq-surface: #141f2d;
+  --oq-surface-subtle: #182536;
+  --oq-line: #26384c;
+  --oq-line-strong: #37506c;
+  --oq-ink: #eaf2fa;
+  --oq-ink-soft: #b1c2d4;
+  --oq-accent: #8ec2ff;
+  --oq-accent-strong: #5ca2f5;
+  --oq-verify: #6dd4bf;
+  --oq-verify-soft: #13302d;
+  --oq-card-dark: #0c1a2a;
+  --oq-card-dark-line: #2e4b6b;
+}
+
+body {
+  font-family: var(--oq-sans);
+}
+
+/* ---------- Ecosystem switcher announcement bar ---------- */
+.announcement {
+  border-bottom: 1px solid rgba(184, 220, 255, 0.16);
+}
+
+.announcement-content {
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 0.42rem 1rem;
+}
+
+.oq-eco-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 1.2rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.oq-eco-links,
+.oq-eco-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.oq-eco-label {
+  font-size: 0.69rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9cb6d1;
+  margin-right: 0.25rem;
+}
+
+.oq-eco-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid rgba(184, 220, 255, 0.25);
+  color: #e4eef9 !important;
+  text-decoration: none !important;
+  font-weight: 560;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.oq-eco-pill:hover {
+  background: rgba(184, 220, 255, 0.14);
+  border-color: rgba(184, 220, 255, 0.52);
+}
+
+.oq-eco-pill.is-active {
+  background: #b8dcff;
+  border-color: #b8dcff;
+  color: #10243a !important;
+  font-weight: 700;
+}
+
+.oq-eco-meta a {
+  color: #cfe1f4 !important;
+  text-decoration: none !important;
+  font-weight: 550;
+}
+
+.oq-eco-meta a:hover {
+  color: #ffffff !important;
+  text-decoration: underline !important;
+}
+
+.oq-eco-sep {
+  color: #6b88a7;
+}
+
+/* ---------- Core editorial typography & layout ---------- */
+.content {
+  max-width: 100%;
+}
+
+@media (min-width: 67em) {
+  .content {
+    width: 56em;
+  }
+
+  body:has(.oq-hero) .content {
+    width: 66em;
+  }
+
+  body:has(.oq-hero) .toc-drawer {
+    display: none;
+  }
+}
+
+article[role="main"] {
+  line-height: 1.72;
+}
+
+article[role="main"] h1,
+article[role="main"] h2 {
+  font-family: var(--oq-serif);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: var(--oq-ink);
+}
+
+article[role="main"] h1 {
+  font-size: clamp(2.25rem, 4.4vw, 3.1rem);
+  line-height: 1.05;
+  margin-bottom: 1rem;
+}
+
+article[role="main"] h2 {
+  font-size: clamp(1.65rem, 2.8vw, 2.05rem);
+  line-height: 1.15;
+  margin-top: 2.3rem;
+}
+
+article[role="main"] h3 {
+  font-weight: 640;
+  letter-spacing: -0.01em;
+}
+
+.sidebar-brand-text {
+  font-family: var(--oq-serif);
+  font-size: 1.65rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--oq-ink);
+}
+
+pre,
+code {
+  font-family: var(--oq-mono);
+}
+
+.highlight pre {
+  border: 1px solid var(--oq-line);
+  border-radius: 0.4rem;
+}
+
+table.docutils {
+  font-size: 0.92rem;
+  border-color: var(--oq-line);
+  background: var(--oq-surface);
+  border-radius: 0.35rem;
+  overflow: hidden;
+}
+
+table.docutils thead th {
+  background: var(--oq-surface-subtle);
+  color: var(--oq-ink);
+  font-weight: 650;
+  border-bottom: 1px solid var(--oq-line-strong);
+}
+
+/* ---------- Landing page: hero grid ---------- */
+body:has(.oq-hero) article[role="main"] > section > h1:first-child {
+  display: none;
+}
+
+.oq-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.08fr);
+  gap: clamp(1.5rem, 4vw, 3.2rem);
+  align-items: center;
+  padding: clamp(0.8rem, 2.5vw, 2.2rem) 0 clamp(1.8rem, 4vw, 2.8rem);
+  margin-bottom: 2rem;
+  border-bottom: 1px solid var(--oq-line);
+}
+
+.oq-eyebrow {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--oq-accent);
+  margin: 0 0 0.7rem;
+}
+
+.oq-hero-title {
+  font-family: var(--oq-serif);
+  font-weight: 400;
+  color: var(--oq-ink);
+  font-size: clamp(2.8rem, 5.2vw, 4.05rem);
+  line-height: 0.99;
+  letter-spacing: -0.03em;
+  margin: 0 0 1.05rem;
+  max-width: 15ch;
+}
+
+.oq-hero-lead {
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--oq-ink-soft);
+  max-width: 48ch;
+  margin: 0 0 1.4rem;
+}
+
+.oq-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0;
+}
+
+.oq-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.6rem 1.05rem;
+  border-radius: 0.28rem;
+  font-size: 0.86rem;
+  font-weight: 620;
+  text-decoration: none !important;
+  border: 1px solid transparent;
+  transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.oq-btn:hover {
+  transform: translateY(-1px);
+}
+
+.oq-btn-primary {
+  background: var(--oq-accent-strong);
+  border-color: var(--oq-accent-strong);
+  color: #ffffff !important;
+}
+
+.oq-btn-primary:hover {
+  background: var(--oq-accent);
+  border-color: var(--oq-accent);
+}
+
+.oq-btn-secondary {
+  background: var(--oq-surface);
+  border-color: var(--oq-line-strong);
+  color: var(--oq-ink) !important;
+}
+
+.oq-btn-secondary:hover {
+  border-color: var(--oq-accent);
+  color: var(--oq-accent) !important;
+}
+
+.oq-btn-verify {
+  background: var(--oq-verify-soft);
+  border-color: var(--oq-verify);
+  color: var(--oq-verify) !important;
+}
+
+/* ---------- Landing page: dark architectural diagram card ---------- */
+.oq-diagram-card {
+  margin: 0;
+  padding: clamp(1.15rem, 2.8vw, 1.65rem);
+  border: 1px solid var(--oq-card-dark-line);
+  border-radius: 0.6rem;
+  background: linear-gradient(160deg, var(--oq-card-dark) 0%, #0e2033 100%);
+  color: var(--oq-card-dark-fg);
+  box-shadow: 0 14px 34px -22px rgba(12, 26, 44, 0.55);
+}
+
+.oq-diagram-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.oq-diagram-title {
+  font-family: var(--oq-serif);
+  font-size: 1.5rem;
+  line-height: 1.1;
+  color: #f4f9ff;
+}
+
+.oq-diagram-tag {
+  font-family: var(--oq-mono);
+  font-size: 0.68rem;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid rgba(184, 220, 255, 0.35);
+  color: var(--oq-glow);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.oq-flow-stage {
+  border: 1px solid rgba(184, 220, 255, 0.24);
+  border-radius: 0.4rem;
+  padding: 0.65rem 0.8rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.oq-flow-stage.is-open {
+  border-color: rgba(184, 220, 255, 0.55);
+  background: rgba(184, 220, 255, 0.08);
+}
+
+.oq-flow-stage.is-verified {
+  border-color: rgba(211, 243, 173, 0.55);
+  background: rgba(23, 102, 91, 0.28);
+}
+
+.oq-flow-kicker {
+  font-family: var(--oq-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--oq-glow);
+  margin-bottom: 0.18rem;
+}
+
+.oq-flow-stage.is-verified .oq-flow-kicker {
+  color: var(--oq-lime);
+}
+
+.oq-flow-name {
+  font-size: 0.86rem;
+  font-weight: 640;
+  color: #ffffff;
+}
+
+.oq-flow-detail {
+  font-size: 0.74rem;
+  color: var(--oq-card-dark-muted);
+  margin-top: 0.15rem;
+}
+
+.oq-flow-arrow {
+  text-align: center;
+  font-family: var(--oq-mono);
+  font-size: 0.72rem;
+  color: #88a7c7;
+  padding: 0.26rem 0;
+}
+
+.oq-branch-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.oq-branch {
+  border: 1px solid rgba(184, 220, 255, 0.24);
+  border-radius: 0.34rem;
+  padding: 0.5rem 0.55rem;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.oq-branch strong {
+  display: block;
+  font-size: 0.76rem;
+  line-height: 1.3;
+  color: #f1f7fd;
+  font-weight: 650;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.oq-branch span {
+  display: block;
+  font-family: var(--oq-mono);
+  font-size: 0.66rem;
+  line-height: 1.35;
+  color: var(--oq-glow);
+  margin-top: 0.18rem;
+}
+
+.oq-diagram-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(184, 220, 255, 0.2);
+}
+
+.oq-diagram-metrics div span {
+  display: block;
+  font-family: var(--oq-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--oq-lime);
+}
+
+.oq-diagram-metrics div small {
+  display: block;
+  font-size: 0.66rem;
+  color: var(--oq-card-dark-muted);
+}
+
+/* ---------- 3-layer ecosystem strip ---------- */
+.oq-stack-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.15rem;
+  margin: 1.4rem 0 2.2rem;
+}
+
+.oq-stack-card {
+  position: relative;
+  padding: 1.15rem 1.2rem;
+  border: 1px solid var(--oq-line);
+  border-top: 3px solid var(--oq-line-strong);
+  border-radius: 0.45rem;
+  background: var(--oq-surface);
+}
+
+.oq-stack-card.is-current {
+  border-top-color: var(--oq-accent);
+}
+
+.oq-stack-card.is-verify {
+  border-top-color: var(--oq-verify);
+}
+
+.oq-stack-step {
+  font-family: var(--oq-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--oq-accent);
+  margin-bottom: 0.35rem;
+}
+
+.oq-stack-card.is-verify .oq-stack-step {
+  color: var(--oq-verify);
+}
+
+.oq-stack-card h3 {
+  margin: 0 0 0.45rem !important;
+  font-size: 1.08rem;
+}
+
+.oq-stack-card p {
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--oq-ink-soft);
+  margin: 0 0 0.7rem;
+}
+
+.oq-stack-card p:last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- Strategic capability grid ---------- */
+.oq-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.2rem;
+  margin: 1.2rem 0 2rem;
+}
+
+.oq-card {
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--oq-line);
+  border-radius: 0.45rem;
+  background: var(--oq-surface);
+}
+
+.oq-card h3 {
+  margin: 0 0 0.45rem !important;
+  font-size: 1.04rem;
+}
+
+.oq-card p {
+  font-size: 0.87rem;
+  line-height: 1.58;
+  color: var(--oq-ink-soft);
+  margin: 0 0 0.65rem;
+}
+
+.oq-card p:last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- Evidence tier banner ---------- */
+.oq-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.2rem 0 2rem;
+}
+
+.oq-tier {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--oq-line);
+  border-radius: 0.45rem;
+  background: var(--oq-surface-subtle);
+}
+
+.oq-tier-badge {
+  display: inline-block;
+  font-family: var(--oq-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.18rem 0.48rem;
+  border-radius: 0.24rem;
+  margin-bottom: 0.5rem;
+}
+
+.oq-tier-badge.t1 {
+  background: rgba(114, 128, 145, 0.18);
+  color: var(--oq-ink);
+}
+
+.oq-tier-badge.t2 {
+  background: rgba(29, 77, 133, 0.15);
+  color: var(--oq-accent);
+}
+
+.oq-tier-badge.t3 {
+  background: var(--oq-verify-soft);
+  color: var(--oq-verify);
+}
+
+.oq-tier h3 {
+  margin: 0 0 0.35rem !important;
+  font-size: 0.98rem;
+}
+
+.oq-tier p {
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--oq-ink-soft);
+  margin: 0;
+}
+
+/* ---------- Reading grid (aligned with OracqVerify) ---------- */
+.oq-reading-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.35rem;
+  margin: 1.2rem 0 2rem;
+}
+
+.oq-reading-item {
+  border-top: 2px solid var(--oq-accent);
+  padding-top: 0.7rem;
+}
+
+.oq-reading-item h3 {
+  font-size: 1rem;
+  margin: 0 0 0.35rem !important;
+}
+
+.oq-reading-item p {
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--oq-ink-soft);
+  margin: 0 0 0.55rem;
+}
+
+/* ---------- Roadmap callout & timeline ---------- */
+.oq-roadmap-banner {
+  padding: 1.35rem 1.5rem;
+  border: 1px solid var(--oq-card-dark-line);
+  border-radius: 0.55rem;
+  background: linear-gradient(135deg, var(--oq-card-dark) 0%, #153a39 100%);
+  color: #edf5fc;
+  margin: 1.8rem 0 2.2rem;
+}
+
+.oq-roadmap-banner h2,
+.oq-roadmap-banner h3 {
+  color: #ffffff !important;
+  margin-top: 0 !important;
+}
+
+.oq-roadmap-banner p {
+  color: #cfe0ee;
+  font-size: 0.9rem;
+  max-width: 68ch;
+}
+
+.oq-roadmap-banner a.oq-btn-primary {
+  background: #d3f3ad;
+  border-color: #d3f3ad;
+  color: #133128 !important;
+}
+
+.oq-roadmap-banner a.oq-btn-secondary {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #ffffff !important;
+}
+
+.oq-timeline {
+  display: grid;
+  gap: 1.15rem;
+  margin: 1.4rem 0 2.2rem;
+}
+
+.oq-phase {
+  padding: 1.2rem 1.35rem;
+  border: 1px solid var(--oq-line);
+  border-left: 4px solid var(--oq-accent);
+  border-radius: 0.45rem;
+  background: var(--oq-surface);
+}
+
+.oq-phase.is-shipped {
+  border-left-color: var(--oq-verify);
+}
+
+.oq-phase.is-near {
+  border-left-color: var(--oq-accent);
+}
+
+.oq-phase.is-mid {
+  border-left-color: #8a5a19;
+}
+
+.oq-phase.is-long {
+  border-left-color: #5d4a8a;
+}
+
+.oq-phase-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.55rem;
+}
+
+.oq-phase-head h3 {
+  margin: 0 !important;
+  font-size: 1.08rem;
+}
+
+.oq-status {
+  display: inline-block;
+  font-family: var(--oq-mono);
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+}
+
+.oq-status.shipped {
+  background: var(--oq-verify-soft);
+  color: var(--oq-verify);
+}
+
+.oq-status.near {
+  background: rgba(29, 77, 133, 0.14);
+  color: var(--oq-accent);
+}
+
+.oq-status.mid {
+  background: rgba(138, 90, 25, 0.14);
+  color: #8a5a19;
+}
+
+.oq-status.long {
+  background: rgba(93, 74, 138, 0.15);
+  color: #6b56a1;
+}
+
+body[data-theme="dark"] .oq-status.mid {
+  color: #f0be73;
+}
+
+body[data-theme="dark"] .oq-status.long {
+  color: #c2b0f2;
+}
+
+.oq-phase ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.oq-phase li {
+  font-size: 0.89rem;
+  margin-bottom: 0.35rem;
+}
+
+@media (max-width: 56rem) {
+  .oq-hero,
+  .oq-stack-grid,
+  .oq-grid-2,
+  .oq-evidence-grid,
+  .oq-reading-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .oq-branch-row {
+    grid-template-columns: 1fr;
+  }
+
+  .oq-hero-copy h1 {
+    font-size: clamp(2.45rem, 9.5vw, 3.4rem) !important;
+  }
+}

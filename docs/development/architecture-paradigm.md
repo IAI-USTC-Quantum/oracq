@@ -94,8 +94,10 @@ Each metadata item must also carry its evidence level, distinguishing
 three cases: *caller-declared* (a promise the language does not prove,
 e.g. a spectral bound), *numerically verified* (checked on a grid or
 against a witness at generation or validation time), and *mathematically
-proven* (following from the construction). This stage records the roadmap
-only; no code changes are attached to it.
+proven* (following from the construction or discharged by
+[OracqVerify](https://quantum-atlas-ai.github.io/OracqVerify/)). For the
+multi-stage ecosystem plan connecting this contract layer to FTQC 2.0
+verification and interoperability, see the [Strategic Roadmap](../roadmap.md).
 
 ## Relation to the review recommendations
 

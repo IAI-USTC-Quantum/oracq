@@ -35,12 +35,66 @@ myst_enable_extensions = ["dollarmath", "amsmath", "colon_fence", "deflist", "fi
 myst_fence_as_directive = ["mermaid"]
 myst_heading_anchors = 4
 html_theme = "furo"
-html_title = "oracq documentation"
+html_title = "OracQ"
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 html_theme_options = {
-    "light_css_variables": {"color-brand-primary": "#2458a6", "color-brand-content": "#2458a6"},
-    "dark_css_variables": {"color-brand-primary": "#89b8ff", "color-brand-content": "#89b8ff"},
+    "announcement": (
+        '<div class="oq-eco-bar">'
+        '<div class="oq-eco-links">'
+        '<span class="oq-eco-label">Verified FTQC Stack</span>'
+        '<a class="oq-eco-pill is-active" href="https://iai-ustc-quantum.github.io/oracq/">OracQ</a>'
+        '<a class="oq-eco-pill" href="https://quantum-atlas-ai.github.io/OracqVerify/">OracqVerify &#8599;</a>'
+        '<a class="oq-eco-pill" href="https://github.com/quantum-atlas-ai/qatlib">Qatlib &#8599;</a>'
+        "</div>"
+        '<div class="oq-eco-meta">'
+        '<a href="https://iai-ustc-quantum.github.io/oracq/roadmap.html">Roadmap</a>'
+        '<span class="oq-eco-sep">&middot;</span>'
+        '<a href="https://arxiv.org/abs/2610.41431">Paper &#8599;</a>'
+        '<span class="oq-eco-sep">&middot;</span>'
+        '<a href="https://github.com/IAI-USTC-Quantum/oracq">GitHub &#8599;</a>'
+        "</div>"
+        "</div>"
+    ),
+    "source_repository": "https://github.com/IAI-USTC-Quantum/oracq/",
+    "source_branch": "main",
+    "source_directory": "docs/",
+    "light_css_variables": {
+        "font-stack": '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        "font-stack--monospace": 'ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace',
+        "color-brand-primary": "#1d4d85",
+        "color-brand-content": "#1a4a80",
+        "color-background-primary": "#faf9f5",
+        "color-background-secondary": "#f2f0e8",
+        "color-background-hover": "#eae7dc",
+        "color-background-border": "#d8d9ce",
+        "color-foreground-primary": "#1e2730",
+        "color-foreground-secondary": "#465463",
+        "color-foreground-muted": "#667484",
+        "color-sidebar-background": "#f3f1ea",
+        "color-sidebar-background-border": "#d8d9ce",
+        "color-announcement-background": "#12263d",
+        "color-announcement-text": "#e7eff8",
+        "color-code-background": "#efeee8",
+    },
+    "dark_css_variables": {
+        "font-stack": '"DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        "font-stack--monospace": 'ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace',
+        "color-brand-primary": "#8ec2ff",
+        "color-brand-content": "#8ec2ff",
+        "color-background-primary": "#0e1621",
+        "color-background-secondary": "#141f2d",
+        "color-background-hover": "#1b2a3d",
+        "color-background-border": "#263649",
+        "color-foreground-primary": "#e8eff7",
+        "color-foreground-secondary": "#aebfd2",
+        "color-foreground-muted": "#7d92aa",
+        "color-sidebar-background": "#111b28",
+        "color-sidebar-background-border": "#223244",
+        "color-announcement-background": "#0a1726",
+        "color-announcement-text": "#e5effb",
+        "color-code-background": "#152233",
+    },
 }
 autodoc_typehints = "none"
 autodoc_member_order = "bysource"
