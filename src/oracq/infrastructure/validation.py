@@ -23,8 +23,10 @@ from oracq.infrastructure.ir import (
     Primitive,
     Program,
     Ref,
+    Register,
     RegType,
     Repeat,
+    Resource,
     Sample,
     Store,
     ValidationError,
@@ -180,6 +182,10 @@ def _validate(program: Program) -> Program:
         if module.body is None:
             require(not module.locals, "open declarations cannot define a private workspace")
         all_registers = module.registers + module.locals
+        require(all(isinstance(reg, Register) for reg in all_registers),
+                "register declarations must use Register")
+        require(all(isinstance(res, Resource) and isinstance(res.type, QRAM)
+                    for res in module.resources), "resource declarations must use Resource and QRAM")
         regs = {reg.name: reg.type for reg in all_registers}
         resources = {res.name: res.type for res in module.resources}
         require(len(regs) == len(all_registers), "duplicate register name")
@@ -379,21 +385,23 @@ def _validate(program: Program) -> Program:
         else:
             body(module.body)
 
-    visited: set[str]
-    active: set[str]
-    visited, active = set(), set()
+    heights: dict[str, int] = {}
+    active: set[str] = set()
 
-    def visit(key: str) -> None:
-        """Detect recursion and overly deep module calls by walking the call graph depth-first."""
+    def visit(key: str) -> int:
+        """Count the longest path in call edges, including previously checked subgraphs."""
         require(key not in active, "module call graph contains recursion")
         require(len(active) < 128, "module call depth exceeds 127")
-        if key in visited:
-            return
+        if key in heights:
+            return heights[key]
         active.add(key)
+        height = 0
         for child in sorted(graph[key]):
-            visit(child)
+            height = max(height, 1 + visit(child))
         active.remove(key)
-        visited.add(key)
+        require(height < 128, "module call depth exceeds 127")
+        heights[key] = height
+        return height
 
     for key in modules:
         visit(key)

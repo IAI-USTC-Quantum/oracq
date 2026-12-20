@@ -385,6 +385,40 @@ class HybridBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError, "read-only"):
             c.finish_hybrid("v")
 
+    def test_signature_tags_are_not_interchangeable(self):
+        b = Builder("banked", {"q": Bits(1)}, {"bank": QRAM(1, 1)})
+        b.measure(b["q"], "bit")
+        raw = dumps(b.finish_hybrid("bit"), format="json")
+        for field, wrong in (("registers", "Resource"), ("resources", "Register")):
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                data = json.loads(raw)
+                data["modules"][0][field][0]["tag"] = wrong
+                loads(json.dumps(data))
+
+    def test_sampler_call_depth_is_independent_of_definition_order(self):
+        source = coin()
+        wrapper = Builder("wrapper", {"x": Bits(1)})
+        wrapper.call(source, x=wrapper["x"])
+        b = Builder("main", {"q": Bits(1)})
+        b.sample(wrapper.finish(), "x", "raw")
+        p = b.finish_hybrid("raw")
+        template = p.module_map["wrapper"]
+        chain = [source.module]
+        for i in range(1, 128):
+            link = replace(template.body[0], module=chain[-1].name)
+            chain.append(replace(template, name=f"m{i}", body=(link,)))
+        for depth in (127, 128):
+            sample = replace(p.main.body[0], module=chain[depth - 1].name)
+            modules = (*chain[:depth], replace(p.main, body=(sample,)))
+            for reverse in (False, True):
+                with self.subTest(depth=depth, reverse=reverse):
+                    program = replace(p, modules=modules[::-1] if reverse else modules)
+                    if depth == 127:
+                        validate(program)
+                    else:
+                        with self.assertRaisesRegex(ValidationError, "call depth"):
+                            validate(program)
+
     def test_limits_and_versions(self):
         p = bell()
         for bad in (
