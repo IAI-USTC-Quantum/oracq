@@ -1,7 +1,7 @@
 oracq package overview
 ============================================
 
-The root package ``oracq`` re-exports the public API (165 names).
+The root package ``oracq`` re-exports the public API (169 names).
 Names are grouped by their defining module; module titles link to the corresponding API page and members link to their full descriptions there.
 
 Infrastructure API
@@ -61,6 +61,9 @@ Infrastructure API
 :doc:`Native implementation registry <infrastructure/native>`
     ``oracq.infrastructure.native`` — :obj:`DynamicCppFactory <oracq.infrastructure.native.DynamicCppFactory>`, :obj:`NativeRegistry <oracq.infrastructure.native.NativeRegistry>`
 
+:doc:`Circuit optimization <infrastructure/optimization>`
+    ``oracq.infrastructure.optimization`` — :obj:`OptimizationResult <oracq.infrastructure.optimization.OptimizationResult>`, :obj:`optimize <oracq.infrastructure.optimization.optimize>`
+
 :doc:`QRAM pointer-style read/write <infrastructure/qmem>`
     ``oracq.infrastructure.qmem`` — :obj:`QMem <oracq.infrastructure.qmem.QMem>`, :obj:`QPtr <oracq.infrastructure.qmem.QPtr>`
 
@@ -75,6 +78,9 @@ Infrastructure API
 
 :doc:`Structural validation <infrastructure/validation>`
     ``oracq.infrastructure.validation`` — :obj:`validate <oracq.infrastructure.validation.validate>`
+
+:doc:`Compiler verification <infrastructure/verification>`
+    ``oracq.infrastructure.verification`` — :obj:`CompilerVerifier <oracq.infrastructure.verification.CompilerVerifier>`, :obj:`VerificationReport <oracq.infrastructure.verification.VerificationReport>`
 
 Algorithms API
 ----------------------------

@@ -24,9 +24,11 @@ Infrastructure API
    mathfunc/lowering
    mathfunc/numeric
    native
+   optimization
    qmem
    qram_compile
    qram_schema
    readout
    serialization
    validation
+   verification

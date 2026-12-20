@@ -14,6 +14,34 @@ oracq emit program.rir.yaml --basis toffoli-u3-cz -o basis.originir
 
 {obj}`validate <oracq.infrastructure.validation.validate>` 检查结构并报告开放状态。`inspect` 输出入口的寄存器和资源。对静态线路还会列出能力，对混合入口则列出模块和经典输出。`requirements` 列出入口可达的未实现 oracle 及调用路径。
 
+## 编译器验证
+
+在支持的转换上使用 `--verify-with`，即可要求检查通过后再写出结果。下方最后两条命令使用另一份相位线路，例如[编译器验证](compiler-verification.md)中的 `pulse`。请在 OracQ 项目根目录运行示例。
+
+```bash
+printf 'def f(x): return x * 0.5\n' > half.py
+verifier=/path/to/oracq-verify
+oracq compile-function half.py --width 4 --fraction 2 \
+  --format json --mir-output half.mir.json -o half.rir.json \
+  --verify-with "$verifier" --max-error 1/8 --report lowering.json
+oracq verify-lowering half.rir.json --mir-input half.mir.json \
+  --width 4 --fraction 2 --domain '{"x": [-1, 1]}' --max-error 1/8 \
+  --verify-with "$verifier"
+oracq emit half.rir.json --mir-input half.mir.json --width 4 --fraction 2 \
+  --verify-with "$verifier" --max-error 1/8 -o half.originir --report deployment.json
+python - <<'EXAMPLE' > pulse.rir.json
+from examples.verified_compilation import pulse
+from oracq import dumps
+print(dumps(pulse.program(), format="json"), end="")
+EXAMPLE
+oracq optimize pulse.rir.json --max-operator-error 1/64 \
+  --verify-with "$verifier" -o reduced.rir.yaml --report optimization.json
+oracq emit reduced.rir.yaml --verify-with "$verifier" \
+  -o reduced.originir --report export.json
+```
+
+`verify-lowering` 将 JSON 报告输出到标准输出。其余命令将验证报告写入 `--report` 指定的文件或标准错误，产物单独输出。各文件请使用不同路径。`optimize` 默认预算为零，省略 `--verify-with` 时只生成未经独立验证的候选结果。`emit` 的验证仅支持默认门集。
+
 ## 绑定实现
 
 ```bash
@@ -31,7 +59,7 @@ oracq bind open.rir.yaml --bindings bindings.json --report binding-report.json -
 }
 ```
 
-`program` 相对于绑定清单所在目录解析，指向的 RIR 文件可为 YAML 或 JSON 文本。实现的布局和 alpha 必须与槽位一致。`--format` 作用于 {obj}`bind <oracq.infrastructure.linking.bind>`、`canonicalize` 与 `compile-function` 写出的 RIR 文本；两种格式解析得到的程序逐字段一致。绑定语义与可运行示例见[教程：替换 oracle](../tutorials/oracle-binding.md)。
+`program` 相对于绑定清单所在目录解析，指向的 RIR 文件可为 YAML 或 JSON 文本。实现的布局和 alpha 必须与槽位一致。`--format` 作用于 {obj}`bind <oracq.infrastructure.linking.bind>`、`canonicalize`、`optimize` 与 `compile-function` 写出的 RIR 文本；两种格式解析得到的程序逐字段一致。绑定语义与可运行示例见[教程：替换 oracle](../tutorials/oracle-binding.md)。
 
 ## 开放与闭合资源分析
 

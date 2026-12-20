@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
 from oracq import (
     HYBRID_VERSION,
     Binding,
+    CompilerVerifier,
     Operation,
     RegisterState,
+    VerificationReport,
     bind_with_report,
     describe_oracle,
     dumps,
@@ -19,6 +22,7 @@ from oracq import (
     export_originir,
     load_qram_yaml,
     loads,
+    optimize,
     run_originir,
     run_pysparq,
     sample_hybrid,
@@ -28,11 +32,51 @@ from oracq import (
 )
 
 
+def _record_verification(report: VerificationReport, path: Path | None) -> None:
+    text = json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n"
+    if path is None:
+        sys.stderr.write(text)
+    else:
+        path.write_text(text, encoding="utf-8")
+
+
+def _verification_options(args: argparse.Namespace) -> CompilerVerifier | None:
+    if args.max_operator_error is not None and args.command != "optimize":
+        raise ValueError("--max-operator-error requires optimize")
+    if args.command == "verify-lowering" and not (args.verify_with and args.mir_input):
+        raise ValueError("verify-lowering requires --verify-with and --mir-input")
+    math_export = args.command == "emit" and args.mir_input is not None
+    if args.mir_input and args.command != "verify-lowering" and not (math_export and args.verify_with):
+        raise ValueError("--mir-input requires verify-lowering or emit with --verify-with")
+    if args.max_error is not None or args.domain is not None:
+        if not args.verify_with or not (
+            math_export or args.command in {"compile-function", "verify-lowering"}
+        ):
+            raise ValueError("--max-error and --domain require MIR verification with --verify-with")
+        if args.domain is not None and args.max_error is None:
+            raise ValueError("--domain requires --max-error")
+    if args.report and args.command != "bind" and not args.verify_with:
+        raise ValueError("--report requires bind or a verified translation")
+    if not args.verify_with:
+        return None
+    if args.command not in {"compile-function", "verify-lowering", "emit", "optimize"}:
+        raise ValueError("--verify-with requires compile-function, verify-lowering, optimize or emit")
+    if args.command == "emit" and args.basis != "default":
+        raise ValueError("OriginIR translation validation requires --basis default")
+    if args.command == "verify-lowering" and args.output and args.report:
+        raise ValueError("use either --output or --report for verify-lowering")
+    paths = [args.input, args.output, args.mir_output, args.mir_input, args.report, args.verify_with]
+    resolved = [p.resolve() for p in paths if p is not None]
+    if len(set(resolved)) != len(resolved):
+        raise ValueError("verification inputs, outputs, executable and report must be distinct")
+    return CompilerVerifier(args.verify_with)
+
+
 def main() -> None:
     """Command-line entry point: validate, inspect, canonicalize, export or execute serialized RIR per subcommand.
 
     Subcommands include validate, inspect, canonicalize, emit, run, requirements,
-    bind, compile-function and gui; input and value errors are uniformly reported
+    bind, compile-function, verify-lowering, optimize and gui. Errors are reported
     through ``parser.exit`` with exit code 2.
     """
     parser = argparse.ArgumentParser(prog="oracq")
@@ -47,6 +91,8 @@ def main() -> None:
             "requirements",
             "bind",
             "compile-function",
+            "verify-lowering",
+            "optimize",
             "estimate",
             "gui",
         ],
@@ -58,7 +104,12 @@ def main() -> None:
     parser.add_argument("--shots", type=int, help="RIR 0.2 run: sample this many trajectories")
     parser.add_argument("--seed", type=int, help="random seed for --shots")
     parser.add_argument("--bindings", type=Path)
-    parser.add_argument("--report", type=Path, help="JSON path for the binding diagnostic report")
+    parser.add_argument("--report", type=Path, help="binding or compiler verification JSON report")
+    parser.add_argument("--verify-with", type=Path, help="path to a trusted oracq-verify executable")
+    parser.add_argument("--mir-input", type=Path, help="independent MIR JSON for verify-lowering or emit")
+    parser.add_argument("--max-error", help="absolute error on the input grid, e.g. 1/8")
+    parser.add_argument("--max-operator-error", help="optimization operator-norm budget, default 0")
+    parser.add_argument("--domain", help="JSON map of MIR inputs to inclusive grid intervals")
     parser.add_argument("--allow-open", action="store_true", help="keep the call ledger of unimplemented oracles in resource analysis")
     parser.add_argument(
         "--backend", choices=["reference", "originir", "pysparq"], default="reference"
@@ -80,6 +131,14 @@ def main() -> None:
     parser.add_argument("--mir-output", type=Path)
     args = parser.parse_args()
     try:
+        verifier = _verification_options(args)
+        domain = None
+        if args.domain is not None:
+            from oracq.infrastructure.verification import _unique
+
+            domain = json.loads(args.domain, object_pairs_hook=_unique, parse_float=str)
+            if not isinstance(domain, dict):
+                raise ValueError("--domain must be a JSON object")
         if args.command == "gui":
             from oracq.applications.studio.server import serve
 
@@ -89,10 +148,25 @@ def main() -> None:
             return
         if args.input is None:
             parser.error("the input path is required for this command")
-        if args.command == "compile-function":
+        if args.command in {"compile-function", "verify-lowering"}:
             from oracq.algorithms.common.arithmetic import FixedFormat
             from oracq.infrastructure.mathfunc import Index, MathConfig, compile_function
 
+            fmt = FixedFormat(args.width, args.fraction)
+            if args.command == "verify-lowering" and verifier is not None:
+                checked = verifier.verify_lowering(
+                    args.mir_input.read_text(encoding="utf-8"),
+                    loads(args.input.read_text(encoding="utf-8")),
+                    fmt=fmt,
+                    max_error=args.max_error,
+                    domain=domain,
+                )
+                output = args.report or args.output
+                if output:
+                    _record_verification(checked, output)
+                else:
+                    print(json.dumps(checked.to_dict(), indent=2, ensure_ascii=False))
+                return
             inputs = json.loads(args.inputs) if args.inputs else None
             if inputs is not None and not isinstance(inputs, dict):
                 raise ValueError("--inputs must be a JSON object")
@@ -108,17 +182,24 @@ def main() -> None:
             compiled = compile_function(
                 args.input.read_text(),
                 entry=args.function,
-                fmt=FixedFormat(args.width, args.fraction),
+                fmt=fmt,
                 config=MathConfig(degree=args.degree, checkpoint_size=args.checkpoint_size),
                 constants=constants,
                 inputs=inputs,
             )
+            rendered = dumps(compiled.program(), format=args.format)
+            mir = compiled.math_ir.dumps()
+            if verifier is not None:
+                checked = verifier.verify_lowering(
+                    mir, loads(rendered), fmt=fmt, max_error=args.max_error, domain=domain
+                )
+                _record_verification(checked, args.report)
             if args.mir_output:
-                args.mir_output.write_text(compiled.math_ir.dumps())
+                args.mir_output.write_text(mir, encoding="utf-8")
             if args.output:
-                args.output.write_text(dumps(compiled.program(), format=args.format))
+                args.output.write_text(rendered, encoding="utf-8")
             else:
-                print(dumps(compiled.program(), format=args.format), end="")
+                print(rendered, end="")
             return
         program = loads(args.input.read_text())
         hybrid = program.version == HYBRID_VERSION
@@ -190,11 +271,40 @@ def main() -> None:
             result = json.dumps(ledger_report, ensure_ascii=False, indent=2) + "\n"
         elif args.command == "canonicalize":
             result = dumps(program, format=args.format)
+        elif args.command == "optimize":
+            budget = args.max_operator_error if args.max_operator_error is not None else "0"
+            candidate = optimize(program, max_operator_error=budget)
+            result = dumps(candidate.program, format=args.format)
+            if verifier is not None:
+                verified = verifier.verify_optimization(
+                    program,
+                    loads(result),
+                    max_operator_error=budget,
+                    phase_cutoff=candidate.phase_cutoff,
+                )
+                if verified.operator_bound != candidate.phase_charge:
+                    raise ValueError("optimizer and verifier disagree on phase accounting")
+                _record_verification(verified, args.report)
         elif args.command == "emit":
             from oracq.infrastructure.backends.basis import export_toffoli_u3_cz
 
             exporter = export_toffoli_u3_cz if args.basis == "toffoli-u3-cz" else export_originir
             result = exporter(program).text
+            if verifier is not None:
+                if args.mir_input:
+                    from oracq.algorithms.common.arithmetic import FixedFormat
+
+                    checked = verifier.verify_lowering(
+                        args.mir_input.read_text(encoding="utf-8"),
+                        program,
+                        fmt=FixedFormat(args.width, args.fraction),
+                        max_error=args.max_error,
+                        domain=domain,
+                        originir=result,
+                    )
+                else:
+                    checked = verifier.verify_originir(program, result)
+                _record_verification(checked, args.report)
         else:
             memory = load_qram_yaml(args.memory) if args.memory else None
             if hybrid:

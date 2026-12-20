@@ -68,7 +68,10 @@ print(layout.text.splitlines()[0])  # Actual QINIT layout size.
 print(estimate_resources(program).toffoli)
 ```
 
-The concrete quantum circuit implements exactly the reversible extension of its finite Boolean function F_tilde; how close F_tilde is to the ideal mathematical function F is not proven by this language. Integer constant powers use square-and-multiply with an absolute exponent bound of 128; general real powers use exp(y log(x)), and the real path requires a positive base. The complex path uses a chosen branch of the complex logarithm.
+The concrete circuit is intended to implement the reversible extension of its
+finite Boolean function F_tilde. The optional [compiler verifier](../manual/compiler-verification.md)
+checks that extension for a supported fragment and can bound its error
+against rational MIR on a finite grid. Integer constant powers use square-and-multiply with an absolute exponent bound of 128; general real powers use exp(y log(x)), and the real path requires a positive base. The complex path uses a chosen branch of the complex logarithm.
 
 ## Outputs and status
 
@@ -80,7 +83,7 @@ The public interface is input ports, output ports, and status[2]:
      status XOR flags(inputs), 0_private>
 ```
 
-Outputs are not overwriting assignments; a non-zero output is equally legal. The compiler computes the needed intermediates into private locals, copies out the results and flags, and then uncomputes, leaving the input ports unchanged. Structural checks do not constitute a proof of uncomputation; the current implementation checks this contract with small-scale references and real backends.
+Outputs are not overwriting assignments; a non-zero output is equally legal. The compiler computes the needed intermediates into private locals, copies out the results and flags, and then uncomputes, leaving the input ports unchanged. A successful translation check for the supported reversible fragment establishes clean exit. Structural validation alone does not establish it.
 
 status[0] records domain failures, such as division by zero, square roots of negative reals, and logarithms of non-positive reals. status[1] aggregates underlying overflows/out-of-range constants and math kernels leaving the configured interval. They are neither precision bounds nor IEEE NaN/Inf indicators.
 

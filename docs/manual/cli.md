@@ -21,6 +21,41 @@ structure and reports the open status. `inspect` prints the registers,
 resources, and circuit capabilities for a static program. For a hybrid entry it lists the modules and classical outputs alongside the registers and resources. `requirements` lists the
 unimplemented oracles reachable from the entry together with their call paths.
 
+## Compiler verification
+
+Use `--verify-with` on a supported translation to require acceptance before
+writing output. The last two commands below take a separate phase circuit
+such as `pulse` from [compiler verification](compiler-verification.md).
+Run the example from the root of an OracQ checkout.
+
+```bash
+printf 'def f(x): return x * 0.5\n' > half.py
+verifier=/path/to/oracq-verify
+oracq compile-function half.py --width 4 --fraction 2 \
+  --format json --mir-output half.mir.json -o half.rir.json \
+  --verify-with "$verifier" --max-error 1/8 --report lowering.json
+oracq verify-lowering half.rir.json --mir-input half.mir.json \
+  --width 4 --fraction 2 --domain '{"x": [-1, 1]}' --max-error 1/8 \
+  --verify-with "$verifier"
+oracq emit half.rir.json --mir-input half.mir.json --width 4 --fraction 2 \
+  --verify-with "$verifier" --max-error 1/8 -o half.originir --report deployment.json
+python - <<'EXAMPLE' > pulse.rir.json
+from examples.verified_compilation import pulse
+from oracq import dumps
+print(dumps(pulse.program(), format="json"), end="")
+EXAMPLE
+oracq optimize pulse.rir.json --max-operator-error 1/64 \
+  --verify-with "$verifier" -o reduced.rir.yaml --report optimization.json
+oracq emit reduced.rir.yaml --verify-with "$verifier" \
+  -o reduced.originir --report export.json
+```
+
+`verify-lowering` prints its JSON report on standard output. The other
+commands write verification reports to `--report` or standard error, keeping
+the artifact stream separate. Use distinct paths. The default `optimize`
+budget is zero. Without `--verify-with`, optimization produces an unchecked
+candidate. The `emit` check supports only the default basis.
+
 ## Binding implementations
 
 ```bash
@@ -43,7 +78,7 @@ RIR file and resource names:
 manifest, and the RIR file it points to may be YAML or JSON text. The
 implementation's layout and alpha must match the slot. `--format` applies to
 the RIR text written by {obj}`bind <oracq.infrastructure.linking.bind>`,
-`canonicalize`, and `compile-function`; the programs parsed from the two
+`canonicalize`, `optimize` and `compile-function`; the programs parsed from the two
 formats are identical field by field. For binding semantics and a runnable
 example see [Tutorial: replacing oracles](../tutorials/oracle-binding.md).
 

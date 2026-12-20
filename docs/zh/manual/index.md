@@ -16,6 +16,7 @@ qdata
 contracts
 differential-equations
 math-functions
+compiler-verification
 qfvm
 qham
 qcnn-walkthrough

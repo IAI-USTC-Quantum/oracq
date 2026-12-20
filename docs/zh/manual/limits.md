@@ -9,6 +9,7 @@ oracq 可以表达开放算法、组装模块并生成可执行的小实例。�
 | [混合入口](../tutorials/hybrid.md) | 参考执行的测量历史、反馈、复位、计数分布和固定种子的随机轨迹 | 原生执行、设备噪声或用浮点频率作精确证明 |
 | [RIR](../reference/rir.md) | 序列化、布局、别名、控制保护、模块调用和开放绑定 | 任意量子算法的数学正确性 |
 | [基础算法](algorithms/index.md) | 小规模矩阵/概率见证与真实后端复幅度对拍 | 大规模运行成本或量子优势 |
+| [编译器检查](compiler-verification.md) | 受支持 MIR 的精确异或矩阵与网格误差界、紧凑线路改写的算子误差界和 OriginIR 导出检查 | 任意 Python、范围外的编译步骤、连续定义域上的误差或设备行为 |
 | [算术与数学函数](math-functions.md) | 有限位模式下的可逆构造及部分数值见证 | 所有字长和近似区间的统一误差界 |
 | [Hamiltonian 方法](algorithms/hamiltonian-simulation.md) | Pauli 演化、Trotter 组合和接口检查 | 通用 QSP 内核与自动误差配置 |
 | [QLSS/QODE/QPDE](differential-equations.md) | 输入适配、模块化生成、部分真实执行 | 全部求解精度、成功通道和收敛保证 |

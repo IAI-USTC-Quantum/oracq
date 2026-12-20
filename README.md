@@ -1,6 +1,6 @@
 # OracQ
 
-Version 0.4.2 makes verification commands portable across local environments; compiler and backend behavior is unchanged.
+[Check compiler translations](docs/manual/compiler-verification.md) with a compatible OracqVerify executable.
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -53,6 +53,7 @@ extension is required.
 | QMem | Pointer-style reads/writes and multidimensional views over QRAM resources | [QMem](docs/manual/qmem.md) | [qmem](docs/api/infrastructure/qmem.rst) |
 | QRAM data files | Loading and writing `*.qram.yaml` memory definitions | [QRAM memory](docs/reference/qram-memory.md) | [qram_schema](docs/api/infrastructure/qram_schema.rst) |
 | Math-function frontend | Python callables compiled into reversible circuits | [Math functions](docs/manual/math-functions.md) | [mathfunc](docs/api/infrastructure/mathfunc.rst) |
+| Compiler verification | Check fixed-point lowering, exact and approximate optimizations and supported exports | [Compiler verification](docs/manual/compiler-verification.md) | [verification](docs/api/infrastructure/verification.rst), [optimization](docs/api/infrastructure/optimization.rst) |
 | Resource estimation | Counting models and open analysis for T gates / rotations / QRAM accesses | [Resource estimation](docs/manual/resource-estimation.md) | [estimate](docs/api/infrastructure/estimate.rst) |
 | Backend export | OriginIR-ext, strict netlist, PySparQ, quantikz | [Backends](docs/manual/backends.md) | [backends](docs/api/infrastructure/backends/originir.rst) |
 

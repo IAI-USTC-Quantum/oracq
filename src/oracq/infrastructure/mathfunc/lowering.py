@@ -13,6 +13,12 @@ from oracq.infrastructure.builder import Builder, Operation
 from oracq.infrastructure.ir import Adjoint, Bits, Program, Ref, RegType, ValidationError
 from oracq.infrastructure.mathfunc.graph import MathNode, MathProgram
 from oracq.infrastructure.mathfunc.numeric import MathConfig, Numeric, NumericEmitter
+from oracq.infrastructure.verification import (
+    CompilerVerifier,
+    Domain,
+    RationalInput,
+    VerificationReport,
+)
 
 
 def ports(
@@ -65,6 +71,32 @@ class CompiledFunction:
             Program: The program merging the entry module and its dependency modules; semantics match ``Operation.program``.
         """
         return self.operation.program()
+
+    def verify(
+        self,
+        verifier: CompilerVerifier,
+        *,
+        max_error: RationalInput | None = None,
+        domain: Domain | None = None,
+        originir: str | None = None,
+    ) -> VerificationReport:
+        """Validate this compilation against its original MIR and optional grid error budget.
+
+        Pass a CompilerVerifier with an explicit executable path. The source
+        boundary is the MIR graph. Use verifier.verify_lowering directly to
+        check a separately supplied source or a different compiled target.
+        Pass the exported OriginIR text as originir to check the physical
+        workspace and public action of that translation too.
+        """
+        return verifier.verify_lowering(
+            self.math_ir,
+            self.program(),
+            fmt=self.fmt,
+            output_names=self.output_names,
+            max_error=max_error,
+            domain=domain,
+            originir=originir,
+        )
 
 
 class Lowerer:

@@ -4,6 +4,8 @@
 
 先编写纯 Python 数学函数，再调用 {obj}`compile_function <oracq.infrastructure.mathfunc.compile_function>` 生成可逆量子模块。函数仍可用于经典计算；量子侧由编译器处理临时寄存器、别名复制、结果 XOR 和反算。[QFVM](qfvm.md) 的 Roe face 已采用这条路径。
 
+对于受支持的算术图，可以用 MIR 和独立的数值误差预算[验证编译产物](compiler-verification.md)。
+
 ```python
 from oracq import FixedFormat, compile_function, export_toffoli_u3_cz
 

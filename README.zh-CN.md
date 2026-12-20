@@ -1,6 +1,6 @@
 # OracQ
 
-0.4.2 将验证命令改为本仓环境可复现的入口；编译器及后端行为不变。
+使用兼容的 OracqVerify 可执行文件[验证编译转换](docs/zh/manual/compiler-verification.md)。
 
 [English](README.md) · **简体中文**
 
@@ -34,6 +34,7 @@ RIR **0.1** 保存静态线路，RIR **0.2** 在入口处增加[中间测量、�
 | QMem | QRAM 资源的指针式读写与多维视图 | [QMem](docs/zh/manual/qmem.md) | [qmem](docs/api/infrastructure/qmem.rst) |
 | QRAM 数据文件 | `*.qram.yaml` 内存定义的加载与写出 | [QRAM 内存](docs/zh/reference/qram-memory.md) | [qram_schema](docs/api/infrastructure/qram_schema.rst) |
 | 数学函数前端 | Python 可调用编译为可逆线路 | [数学函数](docs/zh/manual/math-functions.md) | [mathfunc](docs/api/infrastructure/mathfunc.rst) |
+| 编译器验证 | 检查定点编译、精确和近似优化以及受支持的导出 | [编译器验证](docs/zh/manual/compiler-verification.md) | [verification](docs/zh/api/infrastructure/verification.rst)、[optimization](docs/zh/api/infrastructure/optimization.rst) |
 | 资源估计 | T / 旋转 / QRAM 访问的计数模型与开放分析 | [资源估计](docs/zh/manual/resource-estimation.md) | [estimate](docs/api/infrastructure/estimate.rst) |
 | 后端导出 | OriginIR-ext、严格网表、PySparQ、quantikz | [后端](docs/zh/manual/backends.md) | [backends](docs/api/infrastructure/backends/originir.rst) |
 

@@ -12,6 +12,7 @@ requirements.
 | [Hybrid entries](../tutorials/hybrid.md) | Reference histories, feedback, reset, count laws and seeded trajectory tests | Native execution, device noise, or an exact proof from floating-point frequencies |
 | [RIR](../reference/rir.md) | Serialization, layout, aliasing, control guards, module calls, and open bindings | Mathematical correctness of arbitrary quantum algorithms |
 | <a href="../zh/manual/algorithms/index.html">Basic algorithms</a> | Small-scale matrix/probability witnesses cross-checked against real-backend complex amplitudes | Large-scale running cost or quantum advantage |
+| [Compiler checks](compiler-verification.md) | Exact XOR matrices and grid bounds for supported MIR, operator bounds for compact rewrites and checked OriginIR exports | Correctness of arbitrary Python, unsupported passes, continuous-domain errors or hardware behavior |
 | [Arithmetic and math functions](math-functions.md) | Reversible constructions under finite bit patterns plus some numerical witnesses | Uniform error bounds over all word lengths and approximation intervals |
 | <a href="../zh/manual/algorithms/hamiltonian-simulation.html">Hamiltonian methods</a> | Pauli evolution, Trotter composition, and interface checks | General QSP kernels and automatic error configuration |
 | [QLSS/QODE/QPDE](differential-equations.md) | Input adaptation, modular generation, and partial real execution | Full solver accuracy, success channels, and convergence guarantees |

@@ -22,6 +22,8 @@ from oracq.infrastructure.validation import locations
 if TYPE_CHECKING:
     from oracq.infrastructure.estimate import ResourceEstimate
     from oracq.infrastructure.execution import RegisterState
+    from oracq.infrastructure.optimization import OptimizationResult
+    from oracq.infrastructure.verification import CompilerVerifier, RationalInput
 
 _active: ContextVar[Builder | None] = ContextVar("oracq_builder", default=None)
 
@@ -257,6 +259,17 @@ class Circuit:
     def estimate(self, *, require_closed: bool = True) -> ResourceEstimate:
         """Estimate the retained module graph with the regular resource estimator."""
         return self.operation.estimate(require_closed=require_closed)
+
+    def optimize(
+        self,
+        *,
+        max_operator_error: RationalInput = 0,
+        verifier: CompilerVerifier | None = None,
+    ) -> OptimizationResult:
+        """Simplify a supported circuit and optionally check the result with OracqVerify."""
+        from oracq.infrastructure.optimization import optimize
+
+        return optimize(self.program(), max_operator_error=max_operator_error, verifier=verifier)
 
     def simulate(
         self,

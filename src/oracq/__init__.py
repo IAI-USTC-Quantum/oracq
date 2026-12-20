@@ -174,6 +174,7 @@ from oracq.infrastructure.mathfunc import (
     lower_math_ir,
 )
 from oracq.infrastructure.native import DynamicCppFactory, NativeRegistry
+from oracq.infrastructure.optimization import OptimizationResult, optimize
 from oracq.infrastructure.qmem import QMem, QPtr
 from oracq.infrastructure.qram_compile import compile_qram
 from oracq.infrastructure.qram_schema import (
@@ -184,6 +185,7 @@ from oracq.infrastructure.qram_schema import (
 )
 from oracq.infrastructure.serialization import dumps, loads
 from oracq.infrastructure.validation import validate
+from oracq.infrastructure.verification import CompilerVerifier, VerificationReport
 
 from ._compat import install as _install_compatibility
 
@@ -196,6 +198,10 @@ __all__ = [
     "Builder",
     "Call",
     "Classical",
+    "CompilerVerifier",
+    "OptimizationResult",
+    "optimize",
+    "VerificationReport",
     "Control",
     "Generator",
     "HybridBranch",

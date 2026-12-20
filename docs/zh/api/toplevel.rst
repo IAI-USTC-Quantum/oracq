@@ -1,7 +1,7 @@
 oracq 包总览
 ==================
 
-根包 ``oracq`` 汇总导出公开 API（共 165 个名字）。
+根包 ``oracq`` 汇总导出公开 API（共 169 个名字）。
 名字按定义模块分组；模块标题链接到对应 API 页，成员链接到模块页内的完整说明。
 
 基础设施 API
@@ -61,6 +61,9 @@ oracq 包总览
 :doc:`原生实现注册 <infrastructure/native>`
     ``oracq.infrastructure.native`` —— :obj:`DynamicCppFactory <oracq.infrastructure.native.DynamicCppFactory>`、:obj:`NativeRegistry <oracq.infrastructure.native.NativeRegistry>`
 
+:doc:`线路优化 <infrastructure/optimization>`
+    ``oracq.infrastructure.optimization`` —— :obj:`OptimizationResult <oracq.infrastructure.optimization.OptimizationResult>`、:obj:`optimize <oracq.infrastructure.optimization.optimize>`
+
 :doc:`QRAM 指针式读写 <infrastructure/qmem>`
     ``oracq.infrastructure.qmem`` —— :obj:`QMem <oracq.infrastructure.qmem.QMem>`、:obj:`QPtr <oracq.infrastructure.qmem.QPtr>`
 
@@ -75,6 +78,9 @@ oracq 包总览
 
 :doc:`结构验证 <infrastructure/validation>`
     ``oracq.infrastructure.validation`` —— :obj:`validate <oracq.infrastructure.validation.validate>`
+
+:doc:`编译器验证 <infrastructure/verification>`
+    ``oracq.infrastructure.verification`` —— :obj:`CompilerVerifier <oracq.infrastructure.verification.CompilerVerifier>`、:obj:`VerificationReport <oracq.infrastructure.verification.VerificationReport>`
 
 算法 API
 ------------

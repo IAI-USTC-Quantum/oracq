@@ -18,6 +18,7 @@ def backend_interpreter(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend-python", type=Path)
+    parser.add_argument("--verify-with", type=Path, help="run translation tests with this verifier")
     parser.add_argument("--docs", action="store_true", help="build the Sphinx HTML and run the tutorials")
     parser.add_argument("--output", type=Path, default=ROOT / "out/checks/latest")
     args = parser.parse_args()
@@ -63,6 +64,19 @@ def main():
             ],
         ),
     ]
+    if args.verify_with:
+        verifier = ["--verify-with", str(args.verify_with.resolve())]
+        commands.extend([
+            (
+                "verified_compilation",
+                [sys.executable, "examples/verified_compilation.py", *verifier,
+                 "--response", str(output / "compiler-response")],
+            ),
+            (
+                "compiler_verifier",
+                [sys.executable, "tools/check_compiler_verifier.py", *verifier],
+            ),
+        ])
     if args.docs:
         commands.extend(
             [
@@ -141,6 +155,7 @@ def main():
         )
     results = {
         "native_requested": args.backend_python is not None,
+        "compiler_verification_requested": args.verify_with is not None,
         "docs_requested": args.docs,
         "checks": [],
     }
