@@ -225,6 +225,28 @@ class HybridTests(unittest.TestCase):
         b.measure(b["q"], "out")
         self.law(b.finish_hybrid("out"), {(0,): 0.75, (3,): 0.25})
 
+    def test_private_workspace_cannot_shadow_a_live_register(self):
+        phase = Builder("phase", {"x": Bits(1)})
+        temp = phase.local("temp", Bits(1))
+        phase.xor(phase["x"], temp)
+        phase.z(temp)
+        phase.xor(phase["x"], temp)
+
+        # The subroutine implements Z by computing and uncomputing a private copy.
+        # Renaming either public register must preserve the interference test.
+        b = Builder("fresh", {"__local_1": Bits(1), "__local_2": Bits(1)})
+        target, flag = b["__local_1"], b["__local_2"]
+        b.h(target)
+        b.h(flag)
+        b.measure(flag, "enabled", reset=True)
+        with b.if_equal("enabled"):
+            b.call(phase.finish(), x=target)
+        b.h(target)
+        b.measure(target, "out")
+        program = b.finish_hybrid("enabled", "out")
+        self.law(program, {(0, 0): 0.5, (1, 1): 0.5})
+        self.assertEqual(set(sample_hybrid(program, 64, seed=13)), {(0, 0), (1, 1)})
+
     def test_measurement_based_recovery_for_each_single_x_error(self):
         for error in range(3):
             b = Builder("correction", {"q": Bits(3), "ref": Bits(1)})

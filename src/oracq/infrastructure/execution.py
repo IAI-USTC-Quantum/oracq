@@ -283,6 +283,8 @@ def events(
                     inverse,
                 )
 
+    roots = {r.name: Ref((Span(r.name, 0, r.type.width),), r.type) for r in program.main.registers}
+    root_resources = {r.name: r.name for r in program.main.resources}
     local_counter = 0
 
     def enter_module(
@@ -318,8 +320,12 @@ def events(
         mapping = dict(mapping)
         allocated = []
         for register in module.locals:
-            local_counter += 1
-            name = f"__local_{local_counter}"
+            # A public name may itself look like a generated workspace name.
+            while True:
+                local_counter += 1
+                name = f"__local_{local_counter}"
+                if name not in roots and name not in root_resources:
+                    break
             mapping[register.name] = Ref((Span(name, 0, register.type.width),), register.type)
             if register.type.width:
                 allocated.append((name, register.type.width))
@@ -328,9 +334,7 @@ def events(
         for name, width in reversed(allocated):
             yield LocalExit(name, width), (), False
 
-    roots = {r.name: Ref((Span(r.name, 0, r.type.width),), r.type) for r in program.main.registers}
-    resources = {r.name: r.name for r in program.main.resources}
-    yield from enter_module(program.main, roots, resources)
+    yield from enter_module(program.main, roots, root_resources)
 
 
 def gate_matrix(
