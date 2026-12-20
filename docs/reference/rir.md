@@ -1025,7 +1025,12 @@ $n$ trials is $\binom{n}{k}p^k(1-p)^{n-k}$. Subsequent
 
 {obj}`simulate_hybrid <oracq.infrastructure.hybrid.simulate_hybrid>` enumerates
 histories with floating-point arithmetic. It inherits the reference circuit
-executor's amplitude cutoff of $10^{-15}$. Very small probabilities may underflow.
+executor's amplitude cutoff of $10^{-15}$. It keeps history weights in decimal
+floating point until after conditioning. Very small probabilities may round to
+zero in `distribution()`, `probability()` and the CLI. Use
+{obj}`HybridResult.probability_decimal <oracq.infrastructure.hybrid.HybridResult.probability_decimal>`
+to read a rare event with a wider exponent range. This retains the numerical
+error of the quantum preparation and cannot recover discarded amplitudes.
 Its defaults allow 4,096 histories, 65,536 sparse coordinates per history and
 1,000,000 execution steps. The step count includes the cost of every fresh
 preparation. {obj}`sample_hybrid <oracq.infrastructure.hybrid.sample_hybrid>`

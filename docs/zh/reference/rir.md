@@ -1006,7 +1006,11 @@ $\binom{n}{k}p^k(1-p)^{n-k}$。两种结果都可以供后续的 {obj}`If <oracq
 ### 执行边界
 
 {obj}`simulate_hybrid <oracq.infrastructure.hybrid.simulate_hybrid>` 用浮点数枚举各条历史，
-沿用参考线路执行器 $10^{-15}$ 的振幅截断阈值。极小的概率也可能下溢。默认上限为 4096 条历史、
+沿用参考线路执行器 $10^{-15}$ 的振幅截断阈值。计算条件概率时，历史权重保留为十进制浮点数，直到完成相除。
+`distribution()`、`probability()` 和命令行输出可能把极小的概率舍入为零。可以用
+{obj}`HybridResult.probability_decimal <oracq.infrastructure.hybrid.HybridResult.probability_decimal>`
+在更大的指数范围内读取这些概率。量子制备的数值误差仍然存在，已经截断的振幅也无法恢复。
+默认上限为 4096 条历史、
 每条历史 65536 个稀疏基坐标和总计 1000000 步，每次独立制备都计入步数。
 {obj}`sample_hybrid <oracq.infrastructure.hybrid.sample_hybrid>` 逐条执行随机轨迹，每条轨迹单独计步。
 两者都要求可达的开放槽位已绑定。执行采用理想程序模型，抽样频率是对分布的估计。

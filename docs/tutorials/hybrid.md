@@ -103,6 +103,24 @@ print(sum(counts.values()))
 100
 ```
 
+## Condition on a rare count
+
+For 2,048 independent fair bits, zero hits has probability $2^{-2048}$.
+This rounds to zero as a Python `float`. The simulator retains the weights
+when conditioning. Given fewer than two hits, zero hits has probability
+$1/(1+2048)$ because there are 2,048 ways to place a single hit.
+
+```{testcode}
+coin = Builder("coin", {"x": Bits(1)})
+coin.h(coin["x"])
+b = Builder("rare", {"live": Bits(1)})
+b.sample(coin.finish(), "x", "hits", shots=2048, value=1)
+b.classical("rare_event", "lt", "hits", 2)
+rare = simulate_hybrid(b.finish_hybrid("hits", "rare_event"))
+assert rare.probability_decimal({"hits": 0}) > 0
+assert isclose(rare.probability({"hits": 0}, given={"rare_event": 1}), 1/2049)
+```
+
 ## Retry with a fixed budget
 
 Initialize the stop flag and counter outside the conditional block. Once a

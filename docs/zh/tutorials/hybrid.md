@@ -93,6 +93,23 @@ print(sum(counts.values()))
 100
 ```
 
+## 以罕见的计数结果为条件
+
+独立采样 2048 个均匀随机位，零次命中的概率为 $2^{-2048}$。
+Python 的 `float` 会把它舍入为零。模拟器在计算条件概率时仍保留这些权重。
+一次命中有 2048 种位置，因此在命中不到两次的条件下，零次命中的概率为 $1/(1+2048)$。
+
+```{testcode}
+coin = Builder("coin", {"x": Bits(1)})
+coin.h(coin["x"])
+b = Builder("rare", {"live": Bits(1)})
+b.sample(coin.finish(), "x", "hits", shots=2048, value=1)
+b.classical("rare_event", "lt", "hits", 2)
+rare = simulate_hybrid(b.finish_hybrid("hits", "rare_event"))
+assert rare.probability_decimal({"hits": 0}) > 0
+assert isclose(rare.probability({"hits": 0}, given={"rare_event": 1}), 1/2049)
+```
+
 ## 按固定预算重试
 
 在条件块外初始化停止标志和计数器。一次成功后，后续迭代都会跳过制备、测量和计数。

@@ -6,7 +6,8 @@ import math
 import random
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from decimal import MAX_EMAX, MIN_EMIN, Context, Decimal, localcontext
 
 from oracq.infrastructure import ir
 from oracq.infrastructure.execution import (
@@ -35,6 +36,11 @@ from oracq.infrastructure.validation import require, validate
 
 _Memory = Mapping[str, Sequence[int] | Mapping[int, int]]
 _Amplitudes = dict[tuple[int, ...], complex]
+# Inner sample counts can be exponentially unlikely. Keep the scale through
+# subsequent measurements, independent of the caller's decimal context.
+_WEIGHTS = Context(prec=40, Emin=MIN_EMIN, Emax=MAX_EMAX)
+_ONE = Decimal(1)
+_ZERO = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,10 @@ class HybridBranch:
     probability: float
     words: dict[str, int]
     state: RegisterState
+    _weight: Decimal | None = field(default=None, repr=False, compare=False, kw_only=True)
+
+    def _mass(self) -> Decimal:
+        return self._weight if self._weight is not None else Decimal.from_float(self.probability)
 
 
 @dataclass(frozen=True)
@@ -55,10 +65,11 @@ class HybridResult:
 
     def distribution(self) -> dict[tuple[int, ...], float]:
         """Sum probabilities for equal outputs, in the requested word order."""
-        groups: dict[tuple[int, ...], list[float]] = defaultdict(list)
-        for branch in self.branches:
-            groups[tuple(branch.words[k] for k in self.outputs)].append(branch.probability)
-        return {key: math.fsum(values) for key, values in sorted(groups.items())}
+        groups: dict[tuple[int, ...], Decimal] = defaultdict(Decimal)
+        with localcontext(_WEIGHTS):
+            for branch in self.branches:
+                groups[tuple(branch.words[k] for k in self.outputs)] += branch._mass()
+        return {key: float(value) for key, value in sorted(groups.items())}
 
     def probability(
         self, event: Mapping[str, int], *, given: Mapping[str, int] | None = None
@@ -67,6 +78,16 @@ class HybridResult:
 
         Each map denotes a conjunction. Omitted outputs are marginalized. A
         condition of zero probability raises ValidationError.
+        """
+        return float(self.probability_decimal(event, given=given))
+
+    def probability_decimal(
+        self, event: Mapping[str, int], *, given: Mapping[str, int] | None = None
+    ) -> Decimal:
+        """Return a numerical probability with a wider exponent range than a float.
+
+        The underlying quantum evolution still uses floating-point amplitudes.
+        The extra range preserves rare binomial tails and their conditional ratios.
         """
         condition = {} if given is None else given
         for terms in (event, condition):
@@ -80,9 +101,11 @@ class HybridResult:
             return all(branch.words[k] == v for k, v in terms.items())
 
         selected = [b for b in self.branches if matches(b, condition)]
-        total = math.fsum(b.probability for b in selected)
-        require(total > 0, "cannot condition on a zero-probability event")
-        return math.fsum(b.probability for b in selected if matches(b, event)) / total
+        with localcontext(_WEIGHTS):
+            total = sum((b._mass() for b in selected), _ZERO)
+            require(total > 0, "cannot condition on a zero-probability event")
+            joint = sum((b._mass() for b in selected if matches(b, event)), _ZERO)
+            return joint / total
 
 
 def _classical(node: Classical, words: dict[str, int]) -> int:
@@ -136,20 +159,21 @@ def _masses(sectors: dict[int, _Amplitudes]) -> dict[int, float]:
     return weights
 
 
-def _binomial(n: int, hit: float, miss: float, limit: int) -> dict[int, float]:
+def _binomial(n: int, hit: float, miss: float, limit: int) -> dict[int, Decimal]:
     """Compute the hit-count law in linear space and time, starting at its mode."""
     if hit == 0 or miss == 0:
-        return {n if hit else 0: 1.0}
+        return {n if hit else 0: _ONE}
     require(n + 1 <= limit, "sample count exceeds the branch budget")
     mode = min(n, int((n + 1) * hit / (hit + miss)))
-    weights = [0.0] * (n + 1)
-    weights[mode] = 1.0
+    odds = Decimal.from_float(hit) / Decimal.from_float(miss)
+    weights = [_ZERO] * (n + 1)
+    weights[mode] = _ONE
     for k in range(mode, 0, -1):
-        weights[k - 1] = weights[k] * k * miss / ((n - k + 1) * hit)
+        weights[k - 1] = weights[k] * k / ((n - k + 1) * odds)
     for k in range(mode, n):
-        weights[k + 1] = weights[k] * (n - k) * hit / ((k + 1) * miss)
-    total = math.fsum(weights)
-    return {k: w / total for k, w in enumerate(weights) if w > 0}
+        weights[k + 1] = weights[k] * (n - k) * odds / (k + 1)
+    total = sum(weights, _ZERO)
+    return {k: w / total for k, w in enumerate(weights)}
 
 
 def _draw(weights: dict[int, float], rng: random.Random) -> int:
@@ -189,7 +213,12 @@ class _Machine:
         self.remaining -= steps
         require(self.remaining >= 0, "hybrid execution exceeds the step budget")
 
-    def sample(self, node: Sample) -> dict[int, float]:
+    def choices(self, weights: dict[int, float]) -> dict[int, Decimal]:
+        if self.rng is not None:
+            return {_draw(weights, self.rng): _ONE}
+        return {word: Decimal.from_float(p) for word, p in weights.items()}
+
+    def sample(self, node: Sample) -> dict[int, Decimal]:
         if node not in self.samplers:
             source = Program(node.module, self.dependencies)
             cost = 1 + expanded_steps(source, self.max_steps)
@@ -205,21 +234,21 @@ class _Machine:
             cost, weights = self.samplers[node]
             self.charge(cost * node.shots)
         if node.value is None:
-            return weights
+            return self.choices(weights)
         hit = weights.get(node.value, 0.0)
         miss = math.fsum(w for k, w in weights.items() if k != node.value)
         if self.rng is not None:
             p = hit / (hit + miss)
-            return {sum(self.rng.random() < p for _ in range(node.shots)): 1.0}
+            return {sum(self.rng.random() < p for _ in range(node.shots)): _ONE}
         return _binomial(node.shots, hit, miss, self.max_branches)
 
     def observe(self, node: Measure | Sample, branch: HybridBranch) -> list[HybridBranch]:
         if isinstance(node, Measure):
             sectors = _project(branch.state, node.register, node.reset)
             weights = _masses(sectors)
+            choices = self.choices(weights)
         else:
-            weights = self.sample(node)
-        choices = weights if self.rng is None else {_draw(weights, self.rng): 1.0}
+            choices = self.sample(node)
         require(len(choices) <= self.max_branches, "observation exceeds the branch budget")
         result = []
         for word, probability in choices.items():
@@ -229,10 +258,9 @@ class _Machine:
                 state = RegisterState(
                     state.registers, {k: a / norm for k, a in sectors[word].items()}
                 )
+            weight = _ONE if self.rng is not None else branch._mass() * probability
             result.append(
-                HybridBranch(
-                    branch.probability * probability, branch.words | {node.target: word}, state
-                )
+                HybridBranch(float(weight), branch.words | {node.target: word}, state, _weight=weight)
             )
         return result
 
@@ -322,7 +350,8 @@ def simulate_hybrid(
     Equal outputs are combined only when requesting the classical distribution.
     """
     machine = _Machine(program, memory, max_steps, max_states, max_branches, None)
-    result = HybridResult(program.outputs, tuple(machine.run()))
+    with localcontext(_WEIGHTS):
+        result = HybridResult(program.outputs, tuple(machine.run()))
     require(math.isclose(math.fsum(result.distribution().values()), 1), "lost probability mass")
     return result
 

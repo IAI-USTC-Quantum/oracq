@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import replace
+from decimal import Decimal, Inexact, localcontext
 from pathlib import Path
 
 from oracq import (
@@ -176,6 +177,29 @@ class HybridTests(unittest.TestCase):
         b.sample(op, "z", "none", value=1, shots=7)
         b.sample(op, "z", "all", value=0, shots=7)
         self.law(b.finish_hybrid("none", "all"), {(0, 7): 1})
+
+    def test_conditioning_on_a_rare_count_preserves_relative_weights(self):
+        b = Builder("rare_vote", {"q": Bits(1)})
+        b.sample(coin(), "x", "hits", shots=2048, value=1)
+        b.classical("rare", "lt", "hits", 2)
+        with b.if_equal("rare"):
+            b.h(b["q"])
+        b.measure(b["q"], "flag")
+        program = b.finish_hybrid("hits", "rare", "flag")
+        with localcontext() as caller:
+            caller.prec = 6
+            caller.traps[Inexact] = True
+            result = simulate_hybrid(program)
+            tail = result.probability_decimal({"hits": 0})
+        # Both conditioning masses round to zero in binary64. Their exact ratio
+        # is 1 to 2048, and a subsequent fair observation must split both.
+        self.assertEqual(len(result.branches), 2051)
+        self.assertLess(abs(tail * 2**2048 - 1), Decimal("1e-14"))
+        self.assertEqual(result.probability({"hits": 0}), 0.0)
+        self.assertAlmostEqual(result.probability({"flag": 1}, given={"hits": 0}), 0.5)
+        self.assertAlmostEqual(result.probability({"hits": 0}, given={"rare": 1}), 1 / 2049)
+        with self.assertRaisesRegex(ValidationError, "zero-probability"):
+            result.probability({"flag": 0}, given={"hits": 2049})
 
     def test_bounded_retry_checks_condition_once_and_retains_exhaustion(self):
         b = Builder("bounded", {"q": Bits(1)})
