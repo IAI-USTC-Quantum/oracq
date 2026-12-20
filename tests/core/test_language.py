@@ -24,6 +24,7 @@ from oracq import (
     block_encoding,
     dumps,
     export_originir,
+    export_strict,
     fuse,
     identity,
     linear_combination,
@@ -44,6 +45,47 @@ def lookup():
 
 
 class LanguageTests(unittest.TestCase):
+    def test_repeat_captures_frame_controls_once(self):
+        leaf = Builder("toggle", {"q": Bits(3)})
+        for pos in (0, 1):
+            with leaf.control(leaf["q"][pos], 1 - pos), leaf.repeat(3):
+                leaf.x(leaf["q"][2])
+        root = Builder("entry", {"wire": Bits(4)})
+        with root.control(root["wire"][3]):
+            root.call(leaf.finish(), q=root["wire"][:3])
+        program = root.finish().program()
+        text = export_originir(program).text
+        # Same body and control count, distinct captured wires. Only the
+        # inherited control should get a separate formal.
+        for index in (0, 1):
+            self.assertIn(f"X v_q[2] controlled_by (pc_control[0], v_q[{index}])", text)
+        self.assertEqual(text.splitlines().count("X v_q[1]"), 2)
+        for artifact in (text, export_strict(program).text):
+            for line in artifact.splitlines():
+                if line.startswith("m_"):
+                    actuals = line.partition("(")[2][:-1].split(", ")
+                    self.assertEqual(len(actuals), len(set(actuals)), line)
+
+    def test_repeat_captures_workspace_and_nested_control(self):
+        b = Builder("nested", {"q": Bits(3)})
+        flag = b.local("flag", Bits(1))
+        b.xor(b["q"][0], flag)
+        with b.control(flag), b.repeat(5), b.control(b["q"][1]), b.repeat(3):
+            b.x(b["q"][2])
+        b.xor(b["q"][0], flag)
+        program = b.finish().program()
+        text = export_originir(program).text
+        self.assertIn("X v_q[2] controlled_by (pw_work[0], v_q[1])", text)
+        self.assertNotIn("pc_control", text)
+        self.assertEqual(simulate(program, initial={"q": 3}).amplitudes, {(7,): 1})
+
+    def test_repeat_keeps_zero_control_address_rejection(self):
+        b = Builder("shared", {"q": Bits(2)}, {"ram": QRAM(1, 1)})
+        with b.control(b["q"][0], 0), b.repeat(3):
+            b.qram("ram", b["q"][0], b["q"][1])
+        with self.assertRaisesRegex(ValidationError, "zero control"):
+            export_originir(b.finish().program())
+
     def test_huge_empty_module_call_still_has_execution_cost(self):
         empty = Builder("empty", {"q": Bits(1)}).finish()
         b = Builder("main", {"q": Bits(1)})

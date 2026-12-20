@@ -5,6 +5,7 @@ from oracq.algorithms.common.arithmetic import (
     arithmetic_native_registry,
     fixed_arithmetic,
 )
+from oracq.algorithms.common.unsigned_sum import UnsignedSumCost, unsigned_sum
 from oracq.algorithms.input_model.contracts import (
     AlgorithmContract,
     ContractError,
@@ -103,6 +104,18 @@ from oracq.infrastructure.backends import (
 from oracq.infrastructure.backends.basis import export_toffoli_u3_cz
 from oracq.infrastructure.backends.pysparq import run_pysparq, run_pysparq_rir
 from oracq.infrastructure.builder import Builder, Operation
+from oracq.infrastructure.circuit import (
+    Circuit,
+    Memory,
+    QReg,
+    Word,
+    adjoint,
+    circuit,
+    classical,
+    hybrid_entry,
+    local,
+    repeat,
+)
 from oracq.infrastructure.estimate import (
     OracleCall,
     ResourceEstimate,
@@ -239,12 +252,27 @@ __all__ = [
 ]
 
 
+__all__ += [
+    "Circuit",
+    "Memory",
+    "QReg",
+    "Word",
+    "adjoint",
+    "circuit",
+    "classical",
+    "hybrid_entry",
+    "local",
+    "repeat",
+]
+
 __all__ += ["Binding", "OracleRequirement", "bind", "capabilities", "declare", "unresolved"]
 __all__ += ["BindingError", "BindingReport", "BindingResult", "bind_with_report", "OracleCall", "RotationCounts"]
 
 
 __all__ += [
     "FixedFormat",
+    "UnsignedSumCost",
+    "unsigned_sum",
     "arithmetic_native_registry",
     "fixed_arithmetic",
     "export_toffoli_u3_cz",

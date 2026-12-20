@@ -62,7 +62,7 @@
 | 模拟 | Trotter、Taylor 化、qubitization walk、QSVT 序列骨架、OAA |
 | 线性系统 | CKS（Chebyshev）、Costa（离散绝热 walk）、CKS §5 VTAA 变时求解器 |
 | 微分方程 | LCHS、CBMD、Schrödingerization、Carleman、Euler 历史态、结构化 FD、QHAM、QFVM |
-| 其他 | 变分（QAOA-MaxCut/VQE）、重复码纠错、定点算术、mathfunc 前端 |
+| 其他 | 变分（QAOA-MaxCut/VQE）、重复码纠错、[带进位的无符号加法](../manual/algorithms/unsigned-sum.md)、定点算术、mathfunc 前端 |
 
 ## 维护规则
 

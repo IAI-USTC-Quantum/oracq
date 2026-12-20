@@ -42,6 +42,7 @@ extension is required.
 | Concept | One-liner | Manual / spec | API reference |
 |---|---|---|---|
 | RIR | Register-level IR; module calls and Repeat structures survive to the text form | [RIR spec](docs/reference/rir.md) | [ir](docs/api/infrastructure/ir.rst) |
+| Register objects | `@circuit` and `@hybrid_entry` bind registers and banks to function parameters | [Object tutorial](docs/tutorials/circuit-objects.md) | [circuit](docs/api/infrastructure/circuit.rst) |
 | Builder | `Builder`/`Operation` three-stage generation of modules and programs | [Core concepts](docs/manual/concepts.md#modules-and-unfinished-implementations) | [builder](docs/api/infrastructure/builder.rst) |
 | Registers and views | bits/uint/qubit interpretations, slicing, reinterpretation; index 0 is the least significant bit | [Core concepts](docs/manual/concepts.md#registers-and-views) | [ir](docs/api/infrastructure/ir.rst) |
 | Open oracles and binding | Declare first, bind later: capability conjunction, candidate comparison, QRAM capture | [Binding tutorial](docs/tutorials/oracle-binding.md) | [linking](docs/api/infrastructure/linking.rst) |
@@ -79,6 +80,23 @@ APIs used in this example: [`Builder`](docs/api/infrastructure/builder.rst) ·
 [`export_originir`](docs/api/infrastructure/backends/originir.rst).
 For a step-by-step walkthrough see the
 [first register program](docs/tutorials/first-program.md) tutorial.
+
+The development checkout also supports [register objects](docs/tutorials/circuit-objects.md).
+The following function builds exactly the same program as the Builder above.
+
+```python
+from oracq import Bits, circuit
+
+@circuit(pair=Bits(2))
+def bell_pair(pair):
+    pair[0].h()
+    pair[0].xor_into(pair[1])
+
+assert bell_pair.program() == program
+```
+
+See [the runnable examples](examples/circuit_objects.py) for QRAM calls,
+[addition with carry](docs/manual/algorithms/unsigned-sum.md) and measurement feedback.
 
 ## Typical workflow
 

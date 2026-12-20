@@ -10,6 +10,15 @@ can be reused as circuit operations. See [hybrid entry programs](rir.md#hybrid-e
 
 ## The Python generation layer
 
+The [register object interface](../tutorials/circuit-objects.md) uses the same builder.
+{obj}`circuit <oracq.infrastructure.circuit.circuit>` executes a synchronous function once
+and wraps its operation in {obj}`Circuit <oracq.infrastructure.circuit.Circuit>`.
+A call in a different circuit binds views and emits one Call.
+{obj}`hybrid_entry <oracq.infrastructure.circuit.hybrid_entry>` uses the returned word
+names as ordered outputs. These front ends accept required named function parameters.
+Use a factory to fix the width or other Python values before decoration.
+No port handle, callback or Python context is serialized.
+
 Python is the authoring environment for algorithms. Generation functions may use ordinary parameters, functions, closures, and classes to select implementations. Once generation finishes, the quantum program is represented by {obj}`Operation <oracq.infrastructure.builder.Operation>` and {obj}`Program <oracq.infrastructure.ir.Program>`; arbitrary Python callbacks must not remain in them as undefined quantum instructions.
 
 The ordinary {obj}`Builder <oracq.infrastructure.builder.Builder>` flow does not parse the Python syntax tree. {obj}`compile_function <oracq.infrastructure.mathfunc.compile_function>` is a separate restricted mathematical-function front end that lowers pure mathematical computation into reversible XOR operations. Its accepted syntax, numeric formats, and approximation configuration are specified in the math-functions documentation.

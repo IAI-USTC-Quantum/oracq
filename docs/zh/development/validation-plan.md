@@ -42,6 +42,7 @@
 |---|---|---|---|
 | oracle_algorithms.py | DJ/BV/Simon | ✅ | — |
 | fourier.py | QFT、QFT 加法 | ✅ | — |
+| unsigned_sum.py | [带进位的无符号加法](../manual/algorithms/unsigned-sum.md) | ✅ | — |
 | arithmetic.py | 定点加减乘、布尔网络 | ✅ | — |
 | number_theory.py | 模乘、order finding | ✅ | 小规模见证已注明不可外推为完整 Shor |
 | error_correction.py | 重复码 | ✅ | — |

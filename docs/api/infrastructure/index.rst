@@ -11,6 +11,7 @@ Infrastructure API
    backends/strict
    boolean_synthesis
    builder
+   circuit
    estimate
    execution
    hybrid

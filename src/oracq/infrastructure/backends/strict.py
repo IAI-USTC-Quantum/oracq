@@ -34,7 +34,11 @@ _ATOM_NAMES = {
 
 @dataclass(frozen=True)
 class StrictArtifact:
-    "Strict netlist: text + per-atom counts + layout information."
+    """Text, counts of atoms in the definitions, and layout information.
+
+    A shared definition is counted once, even if called several times. Use
+    estimate_resources on the closed program for invocation-weighted costs.
+    """
 
     text: str
     counts: Counter[str]

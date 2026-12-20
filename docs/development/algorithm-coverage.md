@@ -69,7 +69,7 @@ abstractions).
 | Simulation | Trotter, Taylorization, qubitization walk, QSVT sequence skeleton, OAA |
 | Linear systems | CKS (Chebyshev), Costa (discrete adiabatic walk), the CKS §5 VTAA variable-time solver |
 | Differential equations | LCHS, CBMD, Schrödingerization, Carleman, Euler history states, structured FD, QHAM, QFVM |
-| Other | Variational (QAOA-MaxCut/VQE), repetition-code error correction, fixed-point arithmetic, mathfunc front end |
+| Other | Variational (QAOA-MaxCut/VQE), repetition-code error correction, [Unsigned addition with carry](../manual/algorithms/unsigned-sum.md), fixed-point arithmetic, mathfunc front end |
 
 ## Maintenance rules
 

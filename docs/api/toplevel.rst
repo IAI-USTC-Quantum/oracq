@@ -1,7 +1,7 @@
 oracq package overview
 ============================================
 
-The root package ``oracq`` re-exports the public API (153 names).
+The root package ``oracq`` re-exports the public API (165 names).
 Names are grouped by their defining module; module titles link to the corresponding API page and members link to their full descriptions there.
 
 Infrastructure API
@@ -24,6 +24,9 @@ Infrastructure API
 
 :doc:`Module builder <infrastructure/builder>`
     ``oracq.infrastructure.builder`` — :obj:`Builder <oracq.infrastructure.builder.Builder>`, :obj:`Operation <oracq.infrastructure.builder.Operation>`
+
+:doc:`Object syntax for circuits and hybrid entries <infrastructure/circuit>`
+    ``oracq.infrastructure.circuit`` — :obj:`Circuit <oracq.infrastructure.circuit.Circuit>`, :obj:`Memory <oracq.infrastructure.circuit.Memory>`, :obj:`QReg <oracq.infrastructure.circuit.QReg>`, :obj:`Word <oracq.infrastructure.circuit.Word>`, :obj:`adjoint <oracq.infrastructure.circuit.adjoint>`, :obj:`circuit <oracq.infrastructure.circuit.circuit>`, :obj:`classical <oracq.infrastructure.circuit.classical>`, :obj:`hybrid_entry <oracq.infrastructure.circuit.hybrid_entry>`, :obj:`local <oracq.infrastructure.circuit.local>`, :obj:`repeat <oracq.infrastructure.circuit.repeat>`
 
 :doc:`Resource estimation <infrastructure/estimate>`
     ``oracq.infrastructure.estimate`` — :obj:`ResourceEstimate <oracq.infrastructure.estimate.ResourceEstimate>`, :obj:`estimate_resources <oracq.infrastructure.estimate.estimate_resources>`, :obj:`OracleCall <oracq.infrastructure.estimate.OracleCall>`, :obj:`RotationCounts <oracq.infrastructure.estimate.RotationCounts>`
@@ -78,6 +81,9 @@ Algorithms API
 
 :doc:`Reversible arithmetic <algorithms/common/arithmetic>`
     ``oracq.algorithms.common.arithmetic`` — :obj:`FixedFormat <oracq.algorithms.common.arithmetic.FixedFormat>`, :obj:`arithmetic_native_registry <oracq.algorithms.common.arithmetic.arithmetic_native_registry>`, :obj:`fixed_arithmetic <oracq.algorithms.common.arithmetic.fixed_arithmetic>`
+
+:doc:`Unsigned addition with carry <algorithms/common/unsigned_sum>`
+    ``oracq.algorithms.common.unsigned_sum`` — :obj:`UnsignedSumCost <oracq.algorithms.common.unsigned_sum.UnsignedSumCost>`, :obj:`unsigned_sum <oracq.algorithms.common.unsigned_sum.unsigned_sum>`
 
 :doc:`Algorithm contracts and reports <algorithms/input_model/contracts>`
     ``oracq.algorithms.input_model.contracts`` — :obj:`AlgorithmContract <oracq.algorithms.input_model.contracts.AlgorithmContract>`, :obj:`ResolvedInputs <oracq.algorithms.input_model.contracts.ResolvedInputs>`, :obj:`ContractError <oracq.algorithms.input_model.contracts.ContractError>`, :obj:`ContractIssue <oracq.algorithms.input_model.contracts.ContractIssue>`, :obj:`ContractReport <oracq.algorithms.input_model.contracts.ContractReport>`, :obj:`InputRequirement <oracq.algorithms.input_model.contracts.InputRequirement>`, :obj:`OracleCapabilities <oracq.algorithms.input_model.contracts.OracleCapabilities>`, :obj:`OracleSpec <oracq.algorithms.input_model.contracts.OracleSpec>`, :obj:`ProtocolContract <oracq.algorithms.input_model.contracts.ProtocolContract>`, :obj:`describe_oracle <oracq.algorithms.input_model.contracts.describe_oracle>`, :obj:`requires <oracq.algorithms.input_model.contracts.requires>`

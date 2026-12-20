@@ -8,15 +8,20 @@ from oracq import (
     QRAM,
     Bits,
     Builder,
+    Circuit,
     UInt,
+    adjoint,
+    circuit,
     export_originir,
     identity,
     linear_combination,
     pauli_x,
+    repeat,
     run_originir,
     run_pysparq,
     run_pysparq_rir,
     simulate,
+    unsigned_sum,
 )
 
 
@@ -72,6 +77,21 @@ class BackendTests(unittest.TestCase):
             with self.subTest(index=index):
                 self.assertAlmostEqual(a, b, places=11)
                 self.assertAlmostEqual(a, complex(c), places=11)
+
+    def test_object_sum_under_repeated_negative_control(self):
+        add = Circuit(unsigned_sum(2))
+
+        @circuit(flag=Bits(1), a=UInt(2), b=UInt(2), out=UInt(2), carry=Bits(1))
+        def controlled(flag, a, b, out, carry):
+            flag.h()
+            a.h()
+            b.x()
+            out[0].x()
+            carry.x()
+            with flag.control(0), repeat(3), adjoint():
+                add(a, b, out=out, carry=carry)
+
+        self.compare(controlled.program())
 
     def test_nested_def_qram_arbitrary_data_and_lsb(self):
         leaf = Builder("load", {"a": UInt(2), "d": UInt(3)}, {"table": QRAM(2, 3)})

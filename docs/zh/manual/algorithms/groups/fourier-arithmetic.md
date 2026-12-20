@@ -11,6 +11,7 @@ QFT 与可逆算术原语：QFT 本身、Draper Fourier 加法、模乘与求阶
 ../fourier-addition
 ../order-finding
 ../modular-multiplication
+../unsigned-sum
 ../fixed-point-arithmetic
 ../boolean-networks
 ```

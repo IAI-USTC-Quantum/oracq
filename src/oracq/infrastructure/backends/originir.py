@@ -64,7 +64,10 @@ def export_originir(program: Program) -> OriginIRArtifact:
 
 _DefinitionKey: TypeAlias = (
     tuple[str, str, tuple[tuple[str, str], ...], int]
-    | tuple[str, str, tuple[tuple[str, str], ...], tuple[Instruction, ...], int, int]
+    | tuple[
+        str, str, tuple[tuple[str, str], ...], tuple[Instruction, ...], int,
+        int | tuple[int, tuple[str, ...]],
+    ]
 )
 """Key of the definition cache: a ``("module", ...)`` module key or a ``("repeat", ...)`` repeat-body key."""
 
@@ -202,11 +205,16 @@ class _Exporter:
         return result
 
     def _call(
-        self, symbol: str, args: list[str], controls: tuple[tuple[str, int], ...]
+        self,
+        symbol: str,
+        args: list[str],
+        controls: tuple[tuple[str, int], ...],
+        *,
+        captured: frozenset[str] = frozenset(),
     ) -> list[str]:
-        """Module controls are passed through additional formal parameters; neither definitions nor calls expand them."""
+        """Flip zero controls around the call. Repeat captures its own module frame."""
         zeros = [bit for bit, value in controls if value == 0]
-        full_args = args + [bit for bit, _ in controls]
+        full_args = args + [bit for bit, _ in controls if bit not in captured]
         return (
             [f"X {bit}" for bit in zeros]
             + [f"{symbol}({', '.join(full_args)})"]
@@ -250,6 +258,7 @@ class _Exporter:
         module: Module,
         resources: Mapping[str, str],
         control_count: int,
+        captured: tuple[str, ...],
     ) -> str:
         """Generate or reuse a ``DEF`` definition for a repeat body by the binary method, returning the symbol name.
 
@@ -258,12 +267,18 @@ class _Exporter:
             count: The repetition count, a positive integer.
             module: The module definition the repeat body belongs to.
             resources: Mapping from module resource names to exported QRAM names.
-            control_count: Number of extra control bits the definition must accommodate.
+            control_count: Number of control bits inherited from callers.
+            captured: Controls already present in the module frame, in control order.
 
         Returns:
             str: The repeat body ``DEF`` definition's symbol name; generated once per body and count.
         """
-        key = ("repeat", module.name, tuple(sorted(resources.items())), nodes, count, control_count)
+        # The body may refer to different controls at sites of the same width.
+        # The caller normalizes all zero controls before entering this definition.
+        layout = (control_count, captured) if captured else control_count
+        key: _DefinitionKey = (
+            "repeat", module.name, tuple(sorted(resources.items())), nodes, count, layout
+        )
         if key in self.cache:
             return self.cache[key]
         symbol = self._symbol(key)
@@ -272,12 +287,15 @@ class _Exporter:
         controls = self._control_formals(control_count)
         args = self._args(module, mapping) + self._workspace_args(module)
         if count == 1:
-            lines = self.body(nodes, module, mapping, resources, controls)
+            active = controls + tuple((bit, 1) for bit in captured)
+            lines = self.body(nodes, module, mapping, resources, active)
         else:
-            half = self.repeat(nodes, count // 2, module, resources, control_count)
+            half = self.repeat(
+                nodes, count // 2, module, resources, control_count, captured
+            )
             lines = self._call(half, args, controls) + self._call(half, args, controls)
             if count % 2:
-                base = self.repeat(nodes, 1, module, resources, control_count)
+                base = self.repeat(nodes, 1, module, resources, control_count, captured)
                 lines.extend(self._call(base, args, controls))
         self.definitions.append([self._header(symbol, module, control_count), *lines, "ENDDEF"])
         return symbol
@@ -314,18 +332,18 @@ class _Exporter:
                     lines.extend(["DAGGER", *inner, "ENDDAGGER"])
             elif isinstance(node, Repeat):
                 if node.count and node.body:
-                    symbol = self.repeat(node.body, node.count, module, resources, len(controls))
+                    args = self._args(module, mapping) + self._workspace_args(module)
+                    frame = frozenset(args)
+                    captured = tuple(bit for bit, _ in controls if bit in frame)
+                    symbol = self.repeat(
+                        node.body, node.count, module, resources,
+                        len(controls) - len(captured), captured,
+                    )
                     self._reject_shared_zero_controls(
                         controls,
                         self._body_address_wires(node.body, module, mapping, resources),
                     )
-                    lines.extend(
-                        self._call(
-                            symbol,
-                            self._args(module, mapping) + self._workspace_args(module),
-                            controls,
-                        )
-                    )
+                    lines.extend(self._call(symbol, args, controls, captured=frame))
             elif isinstance(node, Call):
                 target = self.modules[node.module]
                 bound = {

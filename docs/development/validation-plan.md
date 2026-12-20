@@ -66,6 +66,7 @@ Modules are listed by layer.
 |---|---|---|---|
 | oracle_algorithms.py | DJ/BV/Simon | ✅ | — |
 | fourier.py | QFT, QFT addition | ✅ | — |
+| unsigned_sum.py | [Unsigned addition with carry](../manual/algorithms/unsigned-sum.md) | ✅ | — |
 | arithmetic.py | Fixed-point add/sub/mul, Boolean networks | ✅ | — |
 | number_theory.py | Modular multiplication, order finding | ✅ | The small-scale witnesses already note they do not extrapolate to full Shor |
 | error_correction.py | Repetition codes | ✅ | — |

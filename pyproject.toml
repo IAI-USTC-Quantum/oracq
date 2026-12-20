@@ -46,7 +46,7 @@ oracq = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/core"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 
 [tool.ruff]
 line-length = 100

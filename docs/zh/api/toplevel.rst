@@ -1,7 +1,7 @@
 oracq 包总览
 ==================
 
-根包 ``oracq`` 汇总导出公开 API（共 153 个名字）。
+根包 ``oracq`` 汇总导出公开 API（共 165 个名字）。
 名字按定义模块分组；模块标题链接到对应 API 页，成员链接到模块页内的完整说明。
 
 基础设施 API
@@ -24,6 +24,9 @@ oracq 包总览
 
 :doc:`模块构造器 <infrastructure/builder>`
     ``oracq.infrastructure.builder`` —— :obj:`Builder <oracq.infrastructure.builder.Builder>`、:obj:`Operation <oracq.infrastructure.builder.Operation>`
+
+:doc:`线路与混合入口的对象语法 <infrastructure/circuit>`
+    ``oracq.infrastructure.circuit`` —— :obj:`Circuit <oracq.infrastructure.circuit.Circuit>`、:obj:`Memory <oracq.infrastructure.circuit.Memory>`、:obj:`QReg <oracq.infrastructure.circuit.QReg>`、:obj:`Word <oracq.infrastructure.circuit.Word>`、:obj:`adjoint <oracq.infrastructure.circuit.adjoint>`、:obj:`circuit <oracq.infrastructure.circuit.circuit>`、:obj:`classical <oracq.infrastructure.circuit.classical>`、:obj:`hybrid_entry <oracq.infrastructure.circuit.hybrid_entry>`、:obj:`local <oracq.infrastructure.circuit.local>`、:obj:`repeat <oracq.infrastructure.circuit.repeat>`
 
 :doc:`资源估计 <infrastructure/estimate>`
     ``oracq.infrastructure.estimate`` —— :obj:`ResourceEstimate <oracq.infrastructure.estimate.ResourceEstimate>`、:obj:`estimate_resources <oracq.infrastructure.estimate.estimate_resources>`、:obj:`OracleCall <oracq.infrastructure.estimate.OracleCall>`、:obj:`RotationCounts <oracq.infrastructure.estimate.RotationCounts>`
@@ -78,6 +81,9 @@ oracq 包总览
 
 :doc:`可逆算术 <algorithms/common/arithmetic>`
     ``oracq.algorithms.common.arithmetic`` —— :obj:`FixedFormat <oracq.algorithms.common.arithmetic.FixedFormat>`、:obj:`arithmetic_native_registry <oracq.algorithms.common.arithmetic.arithmetic_native_registry>`、:obj:`fixed_arithmetic <oracq.algorithms.common.arithmetic.fixed_arithmetic>`
+
+:doc:`带进位的无符号加法 <algorithms/common/unsigned_sum>`
+    ``oracq.algorithms.common.unsigned_sum`` —— :obj:`UnsignedSumCost <oracq.algorithms.common.unsigned_sum.UnsignedSumCost>`、:obj:`unsigned_sum <oracq.algorithms.common.unsigned_sum.unsigned_sum>`
 
 :doc:`算法契约与报告 <algorithms/input_model/contracts>`
     ``oracq.algorithms.input_model.contracts`` —— :obj:`AlgorithmContract <oracq.algorithms.input_model.contracts.AlgorithmContract>`、:obj:`ResolvedInputs <oracq.algorithms.input_model.contracts.ResolvedInputs>`、:obj:`ContractError <oracq.algorithms.input_model.contracts.ContractError>`、:obj:`ContractIssue <oracq.algorithms.input_model.contracts.ContractIssue>`、:obj:`ContractReport <oracq.algorithms.input_model.contracts.ContractReport>`、:obj:`InputRequirement <oracq.algorithms.input_model.contracts.InputRequirement>`、:obj:`OracleCapabilities <oracq.algorithms.input_model.contracts.OracleCapabilities>`、:obj:`OracleSpec <oracq.algorithms.input_model.contracts.OracleSpec>`、:obj:`ProtocolContract <oracq.algorithms.input_model.contracts.ProtocolContract>`、:obj:`describe_oracle <oracq.algorithms.input_model.contracts.describe_oracle>`、:obj:`requires <oracq.algorithms.input_model.contracts.requires>`

@@ -8,6 +8,7 @@
 :maxdepth: 1
 
 first-program
+circuit-objects
 hybrid
 oracle-binding
 algorithm-research

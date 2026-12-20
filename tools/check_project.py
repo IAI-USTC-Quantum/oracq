@@ -28,6 +28,9 @@ def main():
         ("lint", [sys.executable, "-m", "ruff", "check", "src", "tests", "examples", "tools"]),
         ("types", [sys.executable, "-m", "mypy", "src", "examples"]),
         ("core_schema", [sys.executable, "-m", "pytest", "tests/core", "tests/schema", "-q"]),
+        ("circuit_study", [sys.executable, "tools/circuit_study.py", "--check"]),
+        ("circuit_objects", [sys.executable, "examples/circuit_objects.py"]),
+        ("unsigned_sum", [sys.executable, "tools/benchmark_unsigned_sum.py", "--fixed", "1", "8"]),
         ("hybrid_example", [sys.executable, "examples/hybrid.py", "--output", str(output / "hybrid")]),
         (
             "contracts_example",

@@ -11,6 +11,7 @@ QFT and reversible arithmetic primitives: QFT itself, Draper Fourier addition, m
 ../fourier-addition
 ../order-finding
 ../modular-multiplication
+../unsigned-sum
 ../fixed-point-arithmetic
 ../boolean-networks
 ```

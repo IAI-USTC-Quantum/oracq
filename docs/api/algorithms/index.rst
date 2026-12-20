@@ -19,6 +19,7 @@ Algorithms API
    common/spectral_synthesis
    common/state_preparation
    common/transforms
+   common/unsigned_sum
    common/walks
    input_model/block_encoding
    input_model/contracts

@@ -8,6 +8,7 @@ The tutorials are organized around tasks you can complete one by one. Each one e
 :maxdepth: 1
 
 first-program
+circuit-objects
 hybrid
 oracle-binding
 algorithm-research

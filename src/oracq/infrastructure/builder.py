@@ -341,6 +341,12 @@ class Builder:
         Raises:
             ValidationError: quantum or resource argument names do not match, or conflicting definitions exist for a dependency module name.
         """
+        self._call_views(operation, resources, arguments)
+
+    def _call_views(
+        self, operation: Operation, resources: dict[str, str] | None, arguments: dict[str, Ref]
+    ) -> None:
+        """Accept port names that may also be parameters of the Python call method."""
         target = operation.module
         if set(arguments) != {r.name for r in target.registers}:
             raise ValidationError("module call quantum argument names do not match")

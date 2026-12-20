@@ -9,6 +9,13 @@
 
 ## Python 生成层
 
+[寄存器对象接口](../tutorials/circuit-objects.md) 使用相同的构造器。
+{obj}`circuit <oracq.infrastructure.circuit.circuit>` 执行一次同步函数，并将生成的操作包装为
+{obj}`Circuit <oracq.infrastructure.circuit.Circuit>`。在其他线路中调用它会绑定视图并生成一条 Call。
+{obj}`hybrid_entry <oracq.infrastructure.circuit.hybrid_entry>` 按返回的经典字名称和顺序确定输出。
+这些前端接受必须提供的具名形参。可用工厂函数在应用装饰器前固定位宽等 Python 参数。
+端口对象、回调和 Python 上下文都不会进入序列化结果。
+
 Python 是算法的书写环境。生成函数可以使用普通参数、函数、闭包和类来选择实现。生成结束后，量子程序由 {obj}`Operation <oracq.infrastructure.builder.Operation>` 和 {obj}`Program <oracq.infrastructure.ir.Program>` 表示；其中不能保留任意 Python 回调作为未定义的量子指令。
 
 普通 {obj}`Builder <oracq.infrastructure.builder.Builder>` 流程不解析 Python 语法树。{obj}`compile_function <oracq.infrastructure.mathfunc.compile_function>` 是独立的受限数学函数前端，用于将纯数学计算降低成可逆 XOR 操作。它的可接受语法、数值格式和近似配置由数学函数文档规定。

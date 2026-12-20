@@ -23,6 +23,7 @@ RIR **0.1** 保存静态线路，RIR **0.2** 在入口处增加[中间测量、�
 | 概念 | 一句话 | 手册 / 规范 | API 参考 |
 |---|---|---|---|
 | RIR | 寄存器级中间表示；模块调用与 Repeat 结构保留到文本形式 | [RIR 规范](docs/zh/reference/rir.md) | [ir](docs/api/infrastructure/ir.rst) |
+| 寄存器对象 | `@circuit` 与 `@hybrid_entry` 将寄存器和存储资源绑定到函数形参 | [对象编程教程](docs/zh/tutorials/circuit-objects.md) | [circuit](docs/zh/api/infrastructure/circuit.rst) |
 | 构造器 | `Builder`/`Operation` 三段式生成模块与程序 | [核心概念](docs/zh/manual/concepts.md#模块与未完成的实现) | [builder](docs/api/infrastructure/builder.rst) |
 | 寄存器与视图 | bits/uint/qubit 解释、切片与重解释，下标 0 是最低位 | [核心概念](docs/zh/manual/concepts.md#寄存器与视图) | [ir](docs/api/infrastructure/ir.rst) |
 | 开放 oracle 与绑定 | 先声明后绑定：能力合取、候选实现比较、QRAM 捕获 | [绑定教程](docs/zh/tutorials/oracle-binding.md) | [linking](docs/api/infrastructure/linking.rst) |
@@ -53,6 +54,21 @@ print(export_originir(program).text)
 结果在 `00` 与 `11` 上具有相等幅度。模块调用和 Repeat 在 RIR 与 YAML/JSON 文本中保留，不在生成阶段展开。
 
 本例用到的 API：[`Builder`](docs/api/infrastructure/builder.rst) · [`Bits`](docs/api/infrastructure/ir.rst) · [`simulate`](docs/api/infrastructure/execution.rst) · [`export_originir`](docs/api/infrastructure/backends/originir.rst)。逐步讲解见教程[第一个寄存器程序](docs/zh/tutorials/first-program.md)。
+
+开发版也支持[寄存器对象](docs/zh/tutorials/circuit-objects.md)。下面的函数生成与上面 Builder 示例完全相同的程序。
+
+```python
+from oracq import Bits, circuit
+
+@circuit(pair=Bits(2))
+def bell_pair(pair):
+    pair[0].h()
+    pair[0].xor_into(pair[1])
+
+assert bell_pair.program() == program
+```
+
+[完整示例](examples/circuit_objects.py)还演示了 QRAM 调用、[带进位的加法](docs/zh/manual/algorithms/unsigned-sum.md)和测量反馈。
 
 ## 典型工作流
 
