@@ -530,6 +530,7 @@ def estimate_resources(program: Program, *, require_closed: bool = True) -> Reso
         ResourceEstimate: aggregated resource ledger; the qubit count includes the workspace, and the maximum control count
         determines ``mcx_ancilla``.
     """
+    program.require_static()
     program = validate(program, require_closed=require_closed)
     modules = program.module_map
     workspace = workspace_table(program)

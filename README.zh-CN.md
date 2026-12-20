@@ -16,13 +16,13 @@ OracQ（**ORAC**ular **Q**uantum）面向量子算法研究者，以 Python 为�
 
 Python 包名、导入名和命令行入口均为 `oracq`。
 
-当前包版本为 **0.1.2**，RIR 格式为 **0.1**（[规范全文](docs/zh/reference/rir.md)）。算法通过普通 Python 协议定义输入和输出，不要求扩展语言类型系统。
+RIR **0.1** 保存静态线路，RIR **0.2** 在入口处增加[中间测量、独立采样和经典反馈](docs/zh/tutorials/hybrid.md)。两个版本共用 [RIR 规范](docs/zh/reference/rir.md)。算法通过普通 Python 协议定义输入和输出，不要求扩展语言类型系统。
 
 ## 核心概念速览
 
 | 概念 | 一句话 | 手册 / 规范 | API 参考 |
 |---|---|---|---|
-| RIR | 寄存器级中间表示；模块调用与 Repeat 结构保留到文本形式 | [RIR 0.1 规范](docs/zh/reference/rir.md) | [ir](docs/api/infrastructure/ir.rst) |
+| RIR | 寄存器级中间表示；模块调用与 Repeat 结构保留到文本形式 | [RIR 规范](docs/zh/reference/rir.md) | [ir](docs/api/infrastructure/ir.rst) |
 | 构造器 | `Builder`/`Operation` 三段式生成模块与程序 | [核心概念](docs/zh/manual/concepts.md#模块与未完成的实现) | [builder](docs/api/infrastructure/builder.rst) |
 | 寄存器与视图 | bits/uint/qubit 解释、切片与重解释，下标 0 是最低位 | [核心概念](docs/zh/manual/concepts.md#寄存器与视图) | [ir](docs/api/infrastructure/ir.rst) |
 | 开放 oracle 与绑定 | 先声明后绑定：能力合取、候选实现比较、QRAM 捕获 | [绑定教程](docs/zh/tutorials/oracle-binding.md) | [linking](docs/api/infrastructure/linking.rst) |

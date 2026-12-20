@@ -9,6 +9,7 @@ requirements.
 
 | Layer | What has been validated | What cannot be inferred from it |
 |---|---|---|
+| [Hybrid entries](../tutorials/hybrid.md) | Reference histories, feedback, reset, count laws and seeded trajectory tests | Native execution, device noise, or an exact proof from floating-point frequencies |
 | [RIR](../reference/rir.md) | Serialization, layout, aliasing, control guards, module calls, and open bindings | Mathematical correctness of arbitrary quantum algorithms |
 | <a href="../zh/manual/algorithms/index.html">Basic algorithms</a> | Small-scale matrix/probability witnesses cross-checked against real-backend complex amplitudes | Large-scale running cost or quantum advantage |
 | [Arithmetic and math functions](math-functions.md) | Reversible constructions under finite bit patterns plus some numerical witnesses | Uniform error bounds over all word lengths and approximation intervals |

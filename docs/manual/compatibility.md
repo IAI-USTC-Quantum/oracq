@@ -75,8 +75,10 @@ entries.
 
 ## File formats
 
-The RIR version is 0.1, and the instruction set and execution semantics
-are unchanged; the `binding_captures` field newly added to the linker holds
+Static programs retain the RIR 0.1 instruction set and text format.
+[Hybrid entry programs](../reference/rir.md#hybrid-entry-programs) carry
+version 0.2 and an ordered `outputs` field. Circuit-only tools reject them.
+The `binding_captures` field in the linker holds
 provenance information inside the existing scalar-attribute format, and the
 schema and semantic checks now state its constraints as well. After the module
 locations and generator compositions of the Python classes changed, module

@@ -8,6 +8,7 @@
 :maxdepth: 1
 
 first-program
+hybrid
 oracle-binding
 algorithm-research
 search-and-estimation

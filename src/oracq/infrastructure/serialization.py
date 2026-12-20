@@ -32,6 +32,10 @@ TYPES = {
         ir.Repeat,
         ir.Control,
         ir.Adjoint,
+        ir.Measure,
+        ir.Sample,
+        ir.Classical,
+        ir.If,
         ir.Module,
         ir.Program,
     )
@@ -55,9 +59,14 @@ def encode(value: object) -> dict[str, object] | list[object] | int | float | st
         ValidationError: the value belongs to a non-serializable type.
     """
     if is_dataclass(value):
+        static = isinstance(value, ir.Program) and value.version == ir.VERSION
         return {
             "tag": type(value).__name__,
-            **{field.name: encode(getattr(value, field.name)) for field in fields(value)},
+            **{
+                field.name: encode(getattr(value, field.name))
+                for field in fields(value)
+                if not (static and field.name == "outputs")
+            },
         }
     if isinstance(value, tuple):
         return [encode(item) for item in value]
@@ -86,6 +95,8 @@ def decode(value: object) -> object:
             raise ir.ValidationError(f"unknown node: {tag}")
         cls = TYPES[tag]
         expected = {field.name for field in fields(cls)}
+        if cls is ir.Program and value.get("version") != ir.HYBRID_VERSION:
+            expected.remove("outputs")
         if set(value) != expected | {"tag"}:
             raise ir.ValidationError(f"missing or extra fields for {tag}")
         # Dispatch generically by tag to the dataclass constructors; mypy cannot statically verify **payload field types.

@@ -372,6 +372,7 @@ def quantikz(
         program = source.operation.program()
     else:
         raise ValidationError(f"quantikz cannot recognize the input type: {type(source).__name__}")
+    program.require_static()
     if name is None:
         safe = "".join(ch for ch in program.main.name if ch.isalnum()) or "circuit"
         name = f"pq{safe}{next(_name_counter)}"

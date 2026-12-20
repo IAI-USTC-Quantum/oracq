@@ -58,6 +58,7 @@ def export_originir(program: Program) -> OriginIRArtifact:
     Raises:
         ValidationError: The program structure is illegal, or an unbound oracle exists.
     """
+    program.require_static()
     return _Exporter(validate(program, require_closed=True)).run()
 
 
@@ -462,6 +463,7 @@ def run_originir(
     from oracq.infrastructure.execution import check_memory, expanded_steps
     from oracq.infrastructure.linking import uses_store
 
+    program.require_static()
     program = validate(program, require_closed=True)
     if uses_store(program):
         raise ValidationError("UnifiedQuantum execution does not yet support runtime QRAM writes via Store; text export is unaffected")

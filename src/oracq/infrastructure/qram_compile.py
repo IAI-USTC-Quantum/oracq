@@ -146,6 +146,7 @@ def compile_qram(program: Program, *, phase_gradient: bool = True, boolean: bool
     XOR, including nonzero targets, superposed addresses and negative controls.
     Write-bearing or open programs are rejected, not partially optimized.
     """
+    program.require_static()
     validate(program, require_closed=True)
     if uses_store(program):
         raise ValidationError("QRAM assisted compilation requires read-only memory")

@@ -1,8 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:oracq:rir:0.4",
-  "title": "oracq register-level IR 0.4",
-  "$ref": "#/$defs/Program",
+  "$id": "urn:oracq:rir:0.2",
+  "title": "Oracq RIR 0.1 and 0.2",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Program"
+    },
+    {
+      "$ref": "#/$defs/HybridProgram"
+    }
+  ],
   "$defs": {
     "RegType": {
       "type": "object",
@@ -477,6 +484,353 @@
         "entry",
         "modules",
         "version"
+      ],
+      "additionalProperties": false
+    },
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "Natural": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "Measure": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "const": "Measure"
+        },
+        "register": {
+          "$ref": "#/$defs/Ref"
+        },
+        "target": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "reset": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tag",
+        "register",
+        "target",
+        "reset"
+      ],
+      "additionalProperties": false
+    },
+    "Sample": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "const": "Sample"
+        },
+        "module": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "register": {
+          "$ref": "#/$defs/Ref"
+        },
+        "target": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "shots": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Natural"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        }
+      },
+      "required": [
+        "tag",
+        "module",
+        "register",
+        "target",
+        "shots",
+        "value",
+        "resources"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "value": {
+            "type": "null"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "shots": {
+            "const": 1
+          }
+        }
+      }
+    },
+    "Classical": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "const": "Classical"
+        },
+        "target": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "op": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Identifier"
+              },
+              {
+                "$ref": "#/$defs/Natural"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "tag",
+        "target",
+        "op",
+        "arguments"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "op": {
+              "enum": [
+                "copy",
+                "parity",
+                "popcount"
+              ]
+            },
+            "arguments": {
+              "minItems": 1,
+              "maxItems": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "enum": [
+                "add",
+                "sub",
+                "xor",
+                "and",
+                "or",
+                "eq",
+                "lt",
+                "ge"
+              ]
+            },
+            "arguments": {
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        {
+          "properties": {
+            "op": {
+              "enum": [
+                "select"
+              ]
+            },
+            "arguments": {
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        }
+      ]
+    },
+    "If": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "const": "If"
+        },
+        "condition": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "value": {
+          "$ref": "#/$defs/Natural"
+        },
+        "body": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HybridInstruction"
+          }
+        }
+      },
+      "required": [
+        "tag",
+        "condition",
+        "value",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "HybridRepeat": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "const": "Repeat"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "body": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HybridInstruction"
+          }
+        }
+      },
+      "required": [
+        "tag",
+        "count",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "HybridInstruction": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Primitive"
+        },
+        {
+          "$ref": "#/$defs/Load"
+        },
+        {
+          "$ref": "#/$defs/Call"
+        },
+        {
+          "$ref": "#/$defs/HybridRepeat"
+        },
+        {
+          "$ref": "#/$defs/Control"
+        },
+        {
+          "$ref": "#/$defs/Adjoint"
+        },
+        {
+          "$ref": "#/$defs/Classical"
+        },
+        {
+          "$ref": "#/$defs/If"
+        },
+        {
+          "$ref": "#/$defs/Measure"
+        },
+        {
+          "$ref": "#/$defs/Sample"
+        }
+      ]
+    },
+    "HybridModule": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "const": "Module"
+        },
+        "name": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "registers": {
+          "$ref": "#/$defs/Module/properties/registers"
+        },
+        "resources": {
+          "$ref": "#/$defs/Module/properties/resources"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/HybridInstruction"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attributes": {
+          "$ref": "#/$defs/Module/properties/attributes"
+        },
+        "locals": {
+          "$ref": "#/$defs/Module/properties/locals"
+        }
+      },
+      "required": [
+        "tag",
+        "name",
+        "registers",
+        "resources",
+        "body",
+        "attributes",
+        "locals"
+      ],
+      "additionalProperties": false
+    },
+    "HybridProgram": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "const": "Program"
+        },
+        "entry": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HybridModule"
+          },
+          "minItems": 1
+        },
+        "version": {
+          "const": "0.2"
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "tag",
+        "entry",
+        "modules",
+        "version",
+        "outputs"
       ],
       "additionalProperties": false
     }

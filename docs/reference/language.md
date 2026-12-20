@@ -2,7 +2,11 @@
 
 **English** · <a href="../zh/reference/language.html">简体中文</a>
 
-This specification corresponds to oracq 0.1. It defines the boundary between the Python generation layer and RIR. For RIR objects and instruction semantics see [RIR 0.1](rir.md); for the mathematical function graph see [MIR 0.1](math-ir.md). For an introduction to operations during the generation stage see the manual chapter [Operations, registers, and the generation process](../manual/concepts.md).
+This specification defines the boundary between the Python generation layer and RIR. For RIR objects and instruction semantics see [RIR 0.1 and 0.2](rir.md); for the mathematical function graph see [MIR 0.1](math-ir.md). For an introduction to operations during the generation stage see the manual chapter [Operations, registers, and the generation process](../manual/concepts.md).
+
+A hybrid entry uses {obj}`Builder.finish_hybrid <oracq.infrastructure.builder.Builder.finish_hybrid>`
+to construct a program with explicit classical outputs. Only its static callees
+can be reused as circuit operations. See [hybrid entry programs](rir.md#hybrid-entry-programs).
 
 ## The Python generation layer
 
@@ -66,6 +70,6 @@ Backends may impose stricter execution budgets and must raise an error when a li
 
 ## Versions and compatibility
 
-Package versions and intermediate-representation versions are independent. The current package is 0.1, and RIR, MIR, PDE, and the QCL plan are all 0.1 as well; format versioning restarts with the first public release.
+Package versions and intermediate-representation versions are independent. RIR 0.1 is the default for static operations. The hybrid entry format is RIR 0.2.
 
 Old Python import paths are forwarded to the canonical implementations through the compatibility layer. New applications should use the canonical paths in `infrastructure`, `algorithms`, and `applications`; see the [migration notes](../manual/compatibility.md).

@@ -19,3 +19,6 @@
    qham/stencils
    roe
    roe_formulas
+   studio/compiler
+   studio/server
+   studio/worker

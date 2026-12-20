@@ -8,19 +8,24 @@ import re
 from typing import cast
 
 from oracq.infrastructure.ir import (
+    HYBRID_VERSION,
     QRAM,
     VERSION,
     Adjoint,
     Call,
+    Classical,
     Control,
+    If,
     Instruction,
     Load,
+    Measure,
     Module,
     Primitive,
     Program,
     Ref,
     RegType,
     Repeat,
+    Sample,
     Store,
     ValidationError,
 )
@@ -33,6 +38,12 @@ ROTATIONS = {"rx", "ry", "rz", "phase"}
 """Set of rotation primitive names that carry an angle argument; a subset of ``UNARY``."""
 BINARY = {"xor", "swap"}
 """Set of allowed binary quantum primitive operation names."""
+CLASSICAL_ARITY = {
+    "copy": 1, "parity": 1, "popcount": 1,
+    "add": 2, "sub": 2, "xor": 2, "and": 2, "or": 2, "eq": 2, "lt": 2, "ge": 2,
+    "select": 3,
+}
+"""Number of natural-number arguments for each classical operation."""
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 """Regex pattern for valid identifiers: starts with a letter or underscore, followed by letters, digits or underscores."""
 
@@ -127,7 +138,13 @@ def capture_map(module: Module) -> dict[str, str]:
 def _validate(program: Program) -> Program:
     """Run all cross-node structural checks on the program and return it unchanged on success."""
     require(isinstance(program, Program) and type(program.modules) is tuple, "an immutable Program is required")
-    require(program.version == VERSION, f"unsupported RIR version: {program.version}")
+    require(program.version in (VERSION, HYBRID_VERSION), f"unsupported RIR version: {program.version}")
+    hybrid = program.version == HYBRID_VERSION
+    require(type(program.outputs) is tuple, "classical outputs must be immutable")
+    require(bool(program.outputs) == hybrid, "only RIR 0.2 requires nonempty classical outputs")
+    for output in program.outputs:
+        name(output)
+    require(len(set(program.outputs)) == len(program.outputs), "duplicate classical output")
     name(program.entry)
     modules = program.module_map
     require(len(modules) == len(program.modules), "duplicate module name")
@@ -136,6 +153,10 @@ def _validate(program: Program) -> Program:
 
     for module in program.modules:
         name(module.name)
+        entry = hybrid and module.name == program.entry
+        if entry:
+            require(module.body is not None, "a hybrid entry must have a body")
+            require(not module.locals, "put private workspaces inside static subroutines")
         require(
             type(module.registers) is tuple and type(module.resources) is tuple,
             "module signature must be immutable",
@@ -206,14 +227,63 @@ def _validate(program: Program) -> Program:
             protected: frozenset[tuple[str, int]] = frozenset(),
             depth: int = 0,
             resources: dict[str, QRAM] = resources,
+            regs: dict[str, RegType] = regs,
             module: Module = module,
             unitary: bool = True,
+            assigned: set[str] | None = None,
         ) -> None:
             """Recursively validate an instruction body: primitive arity, aliasing, control protection and call matching."""
             require(depth < 128, "nesting depth exceeds 127")
             require(type(nodes) is tuple, "instruction body must be immutable")
             for node in nodes:
-                if isinstance(node, Primitive):
+                if isinstance(node, (Classical, If, Measure, Sample)):
+                    if assigned is None:
+                        raise ValidationError(
+                            "classical effects require a hybrid entry outside Control and Adjoint"
+                        )
+                    if isinstance(node, If):
+                        name(node.condition)
+                        require(node.condition in assigned, f"unassigned classical word: {node.condition}")
+                        require(type(node.value) is int and node.value >= 0, "invalid If value")
+                        body(node.body, protected, depth + 1, assigned=assigned.copy())
+                        continue
+                    name(node.target)
+                    require(node.target not in regs and node.target not in resources,
+                            f"classical word conflicts with interface: {node.target}")
+                    if isinstance(node, Classical):
+                        require(node.op in CLASSICAL_ARITY, f"unknown classical operation: {node.op}")
+                        require(type(node.arguments) is tuple and
+                                len(node.arguments) == CLASSICAL_ARITY[node.op],
+                                "classical operation argument count mismatch")
+                        for arg in node.arguments:
+                            if isinstance(arg, str):
+                                require(arg in assigned, f"unassigned classical word: {arg}")
+                            else:
+                                require(type(arg) is int and arg >= 0, "expected a natural literal")
+                    elif isinstance(node, Measure):
+                        require(bool(check_ref(node.register)), "measurement view cannot be empty")
+                        require(type(node.reset) is bool, "measurement reset must be a boolean")
+                    else:
+                        require(node.module in modules, f"unknown sampler: {node.module}")
+                        require(node.module != program.entry, "cannot sample a hybrid entry")
+                        sampler = modules[node.module]
+                        layout = {reg.name: reg.type for reg in sampler.registers}
+                        require(bool(check_ref(node.register, layout)), "sampler view cannot be empty")
+                        integer(node.shots, 1, 2**63 - 1, "sample shots must be 1..2^63-1")
+                        if node.value is None:
+                            require(node.shots == 1, "raw sampling requires one shot")
+                        else:
+                            integer(node.value, 0, (1 << node.register.width) - 1,
+                                    "sample comparison out of range")
+                        require(type(node.resources) is tuple and
+                                len(node.resources) == len(sampler.resources),
+                                "sampler resource argument count mismatch")
+                        for bank, param in zip(node.resources, sampler.resources, strict=True):
+                            require(bank in resources and resources[bank] == param.type,
+                                    "sampler QRAM argument type mismatch")
+                        graph[module.name].add(node.module)
+                    assigned.add(node.target)
+                elif isinstance(node, Primitive):
                     require(type(node.operands) is tuple, "primitive operands must be immutable")
                     require(node.op in UNARY | BINARY | {"add_const", "gphase"}, "unknown primitive")
                     expected = 2 if node.op in BINARY else 0 if node.op == "gphase" else 1
@@ -252,6 +322,7 @@ def _validate(program: Program) -> Program:
                     require(node.address.width == spec.address_width, "QRAM address width mismatch")
                     require(node.data.width == spec.data_width, "QRAM data width mismatch")
                 elif isinstance(node, Store):
+                    require(not hybrid, "hybrid programs require read-only QRAM")
                     require(unitary, "Store is a non-unitary side effect and cannot appear inside a Control or Adjoint body")
                     require(node.resource in resources, "QRAM resource is not declared")
                     spec = resources[node.resource]
@@ -264,6 +335,7 @@ def _validate(program: Program) -> Program:
                         "call arguments must be immutable",
                     )
                     require(node.module in modules, f"unknown module: {node.module}")
+                    require(not hybrid or node.module != program.entry, "cannot call a hybrid entry")
                     target = modules[node.module]
                     require(len(node.arguments) == len(target.registers), "module quantum argument count mismatch")
                     require(len(node.resources) == len(target.resources), "module resource argument count mismatch")
@@ -281,7 +353,8 @@ def _validate(program: Program) -> Program:
                     graph[module.name].add(node.module)
                 elif isinstance(node, Repeat):
                     integer(node.count, 0, 2**63 - 1, "repeat count must be 0..2^63-1")
-                    body(node.body, protected, depth + 1, unitary=unitary)
+                    inner = assigned.copy() if assigned is not None and not node.count else assigned
+                    body(node.body, protected, depth + 1, unitary=unitary, assigned=inner)
                 elif isinstance(node, Control):
                     locs = check_ref(node.register)
                     require(bool(locs), "control register cannot be empty")
@@ -298,6 +371,11 @@ def _validate(program: Program) -> Program:
                 isinstance(attributes.get("oracle_paradigm"), str),
                 "open declarations must specify oracle_paradigm",
             )
+        elif entry:
+            words: set[str] = set()
+            body(module.body, assigned=words)
+            for output in program.outputs:
+                require(output in words, f"unassigned classical output: {output}")
         else:
             body(module.body)
 
@@ -343,7 +421,7 @@ def _validate(program: Program) -> Program:
                 check_demands(node.body, True, inverse)
             elif isinstance(node, Adjoint):
                 check_demands(node.body, controlled, not inverse)
-            elif isinstance(node, Repeat):
+            elif isinstance(node, (Repeat, If)):
                 check_demands(node.body, controlled, inverse)
 
     for module in program.modules:

@@ -12,7 +12,7 @@ oracq emit program.rir.yaml -o program.originir
 oracq emit program.rir.yaml --basis toffoli-u3-cz -o basis.originir
 ```
 
-{obj}`validate <oracq.infrastructure.validation.validate>` 检查结构并报告开放状态。`inspect` 输出入口的寄存器、资源和能力描述。`requirements` 列出入口可达的未实现 oracle 及调用路径。
+{obj}`validate <oracq.infrastructure.validation.validate>` 检查结构并报告开放状态。`inspect` 输出入口的寄存器和资源。对静态线路还会列出能力，对混合入口则列出模块和经典输出。`requirements` 列出入口可达的未实现 oracle 及调用路径。
 
 ## 绑定实现
 
@@ -49,6 +49,17 @@ oracq estimate closed.rir.yaml --gate-times times.json   # 追加 wall_time 小�
 绑定失败时仍会写出 `--report` 指定的诊断，并以非零状态退出。
 
 ## 执行
+
+对 [RIR 0.2](../reference/rir.md#混合入口程序)，参考后端默认输出浮点联合分布。
+`--shots` 指定整个程序运行的次数，按声明的输出顺序返回计数。`--seed` 使抽样可以复现。
+每条 `Sample` 仍按程序内的次数独立采样。两种计数的区别见[混合程序教程](../tutorials/hybrid.md)。
+
+```bash
+python examples/hybrid.py --output out/hybrid
+oracq validate out/hybrid/sampled_vote.json
+oracq run out/hybrid/sampled_vote.json
+oracq run out/hybrid/sampled_vote.json --shots 1000 --seed 7
+```
 
 ```bash
 oracq run closed.rir.yaml --memory memory.qram.yaml

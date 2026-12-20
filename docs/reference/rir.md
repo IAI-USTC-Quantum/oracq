@@ -2,11 +2,11 @@
 
 **English** · <a href="../zh/reference/rir.html">简体中文</a>
 
-This specification defines RIR 0.1. Detailed rules for open declarations, capabilities, and binding are in [the open IR](open-ir.md); for an introduction to working with registers and views in the Python generation layer see the manual chapter [Operations, registers, and the generation process](../manual/concepts.md#registers-and-views).
+This specification defines static circuits in RIR 0.1 and [hybrid entry programs](#hybrid-entry-programs) in RIR 0.2. Detailed rules for open declarations, capabilities, and binding are in [the open IR](open-ir.md); for an introduction to working with registers and views in the Python generation layer see the manual chapter [Operations, registers, and the generation process](../manual/concepts.md#registers-and-views).
 
-Specification date: 2026-09-19. The Python API, serializers, reference executor, and backend adapters must comply with this document. The JSON Schema covers object shapes only; cross-node constraints are checked by validate.
+Specification updated on 2026-12-19. The Python API, serializers, reference executor, and backend adapters must comply with this document. The JSON Schema covers object shapes only; cross-node constraints are checked by validate.
 
-This specification organizes RIR as a complete language-layer specification in five parts:
+The first five parts define RIR 0.1. The final section specifies the entry extensions in 0.2.
 
 - **Part 1: design positioning** — what RIR expresses and what it does not;
 - **Part 2: data model** — the object model, storage types and bit order, register references and views;
@@ -20,7 +20,7 @@ This specification organizes RIR as a complete language-layer specification in f
 
 RIR represents quantum operations whose compile-time parameter evaluation has already completed. All register widths, integer constants, and rotation angles are concrete. RIR keeps module definitions, module calls, static repetition, control, and adjoint blocks, and does not require expansion into qubit-level circuits.
 
-Implemented bodies in RIR consist of unitary operations; unimplemented modules are represented as open declarations. RIR contains no measurement, reset, runtime classical feedback, or opaque Python callback. For fixed external QRAM contents, every legal instruction has the unitary semantics prescribed below on the full quantum space; the sole exception is Store — a QRAM random write is modeled on classical memory cells and evolves the memory mapping itself rather than the quantum state (see section 3.2) — so it may appear only in non-controlled, non-adjoint positions of a module body.
+In 0.1, unimplemented modules are open declarations. Measurements, resets and runtime classical feedback require a 0.2 entry. Both versions exclude opaque Python callbacks. For fixed external QRAM contents, every legal instruction has the unitary semantics prescribed below on the full quantum space; the sole exception is Store — a QRAM random write is modeled on classical memory cells and evolves the memory mapping itself rather than the quantum state (see section 3.2) — so it may appear only in non-controlled, non-adjoint positions of a module body.
 
 Public workspaces and signal registers appear in the call interface; a module may additionally declare private zero-input, zero-output workspaces through locals. Structural validation provides no proof of auxiliary-qubit uncomputation in general.
 
@@ -28,7 +28,7 @@ Public workspaces and signal registers appear in the call interface; a module ma
 
 ### 2.1 Object model
 
-Program has three fields: entry, modules, and version. The current version is the string "0.1". entry must reference a defined module.
+A static Program has the fields entry, modules, and version. Its version is the string "0.1". entry must reference a defined module.
 
 Module has name, registers, resources, body, attributes, and locals. registers is an ordered list of quantum parameters, resources is an ordered list of QRAM parameters, and body is an ordered instruction body, or null for an open declaration. attributes is an ordered list of key/value pairs. Attribute values may only be strings, integers, finite floats, or booleans.
 
@@ -939,3 +939,101 @@ Explanation:
 - The `address`/`data` widths of both instructions match the {obj}`QRAM(2, 4) <oracq.infrastructure.ir.QRAM>` declaration one by one; the Store sits at the top level of the module body, satisfying the structural constraint of never appearing inside a Control/Adjoint body (sections 3.5 and 3.6).
 - A module containing Store has neither the `supports_adjoint` nor the `supports_controlled` capability; this example has no controlled or adjoint calls, so validation passes (section 4.1 and the open IR).
 - `QMem`'s pointers, offsets, and multidimensional views are addressing sugar at the Python generation stage: once the address expressions are materialized as register arithmetic, what lands in the IR is still only Primitive, Load, and Store (Part 1, design positioning).
+
+## Hybrid entry programs
+
+RIR 0.2 adds classical words and intermediate observations to one entry module. Use
+{obj}`Builder.finish_hybrid <oracq.infrastructure.builder.Builder.finish_hybrid>`
+to request the ordered outputs. The resulting {obj}`Program <oracq.infrastructure.ir.Program>`
+can be saved, validated, bound, and run. Use the
+[measurement and sampling tutorial](../tutorials/hybrid.md) for executable examples.
+
+### Encoding and scope
+
+The static definitions above still apply except for the following additions.
+The top-level `Program` record uses `version: "0.2"` and requires `outputs`, a
+nonempty array of distinct classical identifiers. Version 0.1 omits `outputs`.
+Both versions use the same [JSON Schema](schemas/rir.schema.json). All node
+fields below are required in YAML and JSON, including `reset` and a null `value`.
+
+```text
+hybrid-program = Program { entry: name, modules: module*, version: "0.2", outputs: name+ }
+entry-step = primitive | load | call | control | adjoint
+           | Repeat { count: integer, body: entry-step* }
+           | Classical { target: name, op: operation, arguments: (name | natural)* }
+           | Measure { register: ref, target: name, reset: boolean }
+           | Sample { module: name, register: ref, target: name,
+                      shots: integer, value: natural | null, resources: name* }
+           | If { condition: name, value: natural, body: entry-step* }
+```
+
+The entry must have a body, public quantum registers and no private locals.
+Only the entry and its `If` and `Repeat` bodies can use the four additional
+nodes. A coherent `Control` or `Adjoint` can still contain a static circuit.
+The entry cannot be called, sampled, coherently controlled or adjointed.
+Static callees may use private clean workspaces. Banks are read-only throughout
+the module table. A `Sample` edge participates in cycle checks, slot discovery,
+binding and resource forwarding just like a call.
+
+The live registers start at zero and the classical store starts empty.
+A word name must be disjoint from entry registers and resources. Each read,
+including an output, requires a preceding assignment on all paths. An `If`
+tests equality once on entry. It can update a previous assignment. A name
+created only inside the block is unavailable after it. A positive `Repeat`
+makes its unconditional assignments available afterwards. A zero count still
+requires a well-formed body and contributes no assignments. Counts keep the
+0.1 bounds. A flag inside a fixed repeat can stop further trials while retaining
+the probability of exhausting the budget.
+
+### Classical operations
+
+{obj}`Classical <oracq.infrastructure.ir.Classical>` evaluates its arguments in
+the incoming store before writing the target. Values are unbounded natural
+numbers. Integer literals exclude booleans and floats. Names read whole words.
+There are no callbacks or implicit conversions to signed values.
+
+| Operation | Arguments | Result |
+|---|---|---|
+| `copy`, `popcount`, `parity` | `a` | Identity, number of set bits, or that number modulo two |
+| `add`, `sub` | `a, b` | Sum, or the difference floored at zero |
+| `and`, `or`, `xor` | `a, b` | Bitwise operation with zero extension |
+| `eq`, `lt`, `ge` | `a, b` | One if the comparison holds and zero otherwise |
+| `select` | `a, b, c` | `b` if `a` is nonzero, otherwise `c` |
+
+### Measurement and independent sampling
+
+{obj}`Measure <oracq.infrastructure.ir.Measure>` reads a nonempty live view in
+the computational basis. For word $v$, let $P_v$ project onto all coordinates
+having that word in the low-to-high view order. From a normalized state
+$\psi$ the outcome has probability $p_v=\|P_v\psi\|^2$. Each positive branch
+writes $v$ and continues with $P_v\psi/\sqrt{p_v}$. If `reset` is true,
+the measured one bits are flipped to zero after projection. Spectator bits
+retain their conditional state. Equal classical outputs combine by summing
+probabilities. Amplitudes belonging to different histories never interfere.
+
+{obj}`Sample <oracq.infrastructure.ir.Sample>` runs a static module from zero
+on fresh registers. Its nonempty view refers to that module's public registers.
+The resource actuals belong to the caller. Each trial uses the same fixed banks
+and a new preparation, leaving the live quantum state unchanged.
+A null `value` requires `shots = 1` and writes the raw result. Otherwise
+`value` must fit the sampled view and `shots` lies in $[1,2^{63}-1]$.
+If the matching probability is $p$, the probability of writing $k$ hits in
+$n$ trials is $\binom{n}{k}p^k(1-p)^{n-k}$. Subsequent
+{obj}`If <oracq.infrastructure.ir.If>` blocks may depend on either kind of result.
+
+### Execution boundaries
+
+{obj}`simulate_hybrid <oracq.infrastructure.hybrid.simulate_hybrid>` enumerates
+histories with floating-point arithmetic. It inherits the reference circuit
+executor's amplitude cutoff of $10^{-15}$. Very small probabilities may underflow.
+Its defaults allow 4,096 histories, 65,536 sparse coordinates per history and
+1,000,000 execution steps. The step count includes the cost of every fresh
+preparation. {obj}`sample_hybrid <oracq.infrastructure.hybrid.sample_hybrid>`
+runs individual trajectories with a per-trajectory step budget. Both require
+all reachable slots to be bound. Their outputs represent the ideal program
+model. Sampling frequencies are estimates of that law.
+
+Static simulation, gate and QRAM cost estimation, circuit drawing, QRAM
+compilation and native export or execution reject version 0.2. Static
+subroutines can be estimated or exported separately. A circuit-only cost
+omits classical work, measurement, reset, and branch-dependent invocation counts.

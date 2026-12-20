@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import cmath
 import math
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
@@ -99,8 +99,10 @@ def _counter(
                 cost = node.count * (1 + count(node.body)) if node.body else 0
             elif isinstance(node, Control):
                 cost = 1 + (1 + 2 * node.register.width) * count(node.body)
-            else:
+            elif isinstance(node, Adjoint):
                 cost = 1 + count(node.body)
+            else:
+                raise ValidationError("cannot expand classical effects as a static circuit")
             total = min(limit + 1, total + cost)
         return total
 
@@ -125,6 +127,7 @@ def expanded_steps(
     Returns:
         int: saturated estimate of the expanded step count.
     """
+    program.require_static()
     if program.entry in native_modules:
         return 1
     return _counter(program, limit, native_modules)(
@@ -201,6 +204,7 @@ def events(
     """
     from oracq.infrastructure.ir import Span
 
+    program.require_static()
     program = validate(program, require_closed=not bool(native_modules))
     counter = _counter(program, max_steps, native_modules)
     if expanded_steps(program, max_steps, native_modules) > max_steps:
@@ -446,6 +450,7 @@ def simulate(
         ValidationError: program or QRAM data validation failed, an initial register is unknown or out of range, a Store is not in a definite basis state,
             a local register is not restored to zero, or the step or sparse state count budget is exceeded.
     """
+    program.require_static()
     program = validate(program, require_closed=True)
     memories = check_memory(program, memory)
     registers = program.main.registers
@@ -461,32 +466,55 @@ def simulate(
         cast("list[int]", values).append(value)
     state = {tuple(values): 1 + 0j}
 
-    def read(ref: Ref, values: tuple[int, ...]) -> int:
-        """Read an unsigned integer out of the value tuple by concatenating view segments from low to high bits."""
-        result, offset = 0, 0
-        for span in ref.parts:
-            result |= (
-                (values[index[span.register]] >> span.start) & ((1 << span.width) - 1)
-            ) << offset
-            offset += span.width
-        return result
+    return _evolve(program, memories, state, _reference_events(program, max_steps), max_states)
 
-    def write(ref: Ref, values: tuple[int, ...], value: int) -> tuple[int, ...]:
-        """Write an integer value into the value tuple through per-segment masks and return the new value tuple."""
-        result, offset = list(values), 0
-        for span in ref.parts:
-            pos = index[span.register]
-            mask = ((1 << span.width) - 1) << span.start
-            result[pos] = (result[pos] & ~mask) | (
-                ((value >> offset) & ((1 << span.width) - 1)) << span.start
-            )
-            offset += span.width
-        return tuple(result)
 
-    for node, controls, inverse in cast(
-        "Iterator[tuple[Primitive | Load | Store | LocalEnter | LocalExit, tuple[tuple[Ref, int], ...], bool]]",
-        events(program, max_steps=max_steps),
-    ):
+_ReferenceEvent = tuple[
+    Primitive | Load | Store | LocalEnter | LocalExit, tuple[tuple[Ref, int], ...], bool
+]
+
+
+def _reference_events(program: Program, max_steps: int) -> Iterator[_ReferenceEvent]:
+    """Without a native registry there are no native call sites in this stream."""
+    return cast("Iterator[_ReferenceEvent]", events(program, max_steps=max_steps))
+
+
+def _read_view(index: Mapping[str, int], ref: Ref, values: tuple[int, ...]) -> int:
+    """Read an unsigned integer out of the value tuple by concatenating view segments from low to high bits."""
+    result, offset = 0, 0
+    for span in ref.parts:
+        result |= (
+            (values[index[span.register]] >> span.start) & ((1 << span.width) - 1)
+        ) << offset
+        offset += span.width
+    return result
+
+
+def _write_view(index: Mapping[str, int], ref: Ref, values: tuple[int, ...], value: int) -> tuple[int, ...]:
+    """Write an integer value into the value tuple through per-segment masks and return the new value tuple."""
+    result, offset = list(values), 0
+    for span in ref.parts:
+        pos = index[span.register]
+        mask = ((1 << span.width) - 1) << span.start
+        result[pos] = (result[pos] & ~mask) | (
+            ((value >> offset) & ((1 << span.width) - 1)) << span.start
+        )
+        offset += span.width
+    return tuple(result)
+
+
+def _evolve(
+    program: Program,
+    memories: dict[str, dict[int, int]],
+    state: dict[tuple[int, ...], complex],
+    stream: Iterable[_ReferenceEvent],
+    max_states: int,
+) -> RegisterState:
+    """Apply a static segment to a sparse pure state, including superpositions."""
+    registers = program.main.registers
+    index = {r.name: i for i, r in enumerate(registers)}
+
+    for node, controls, inverse in stream:
         if isinstance(node, LocalEnter):
             index[node.name] = len(next(iter(state)))
             state = {values + (0,): amplitude for values, amplitude in state.items()}
@@ -505,11 +533,11 @@ def simulate(
             values: tuple[int, ...], controls: tuple[tuple[Ref, int], ...] = controls
         ) -> bool:
             """Decide whether a basis vector satisfies the comparison values of all control conditions."""
-            return all(read(ref, values) == expected for ref, expected in controls)
+            return all(_read_view(index, ref, values) == expected for ref, expected in controls)
 
         if isinstance(node, Store):
             observed = {
-                (read(node.address, values), read(node.data, values)) for values in state
+                (_read_view(index, node.address, values), _read_view(index, node.data, values)) for values in state
             }
             if len(observed) != 1:
                 raise ValidationError("Store requires the address and data registers to be in a definite basis state at execution time")
@@ -548,21 +576,21 @@ def simulate(
             target = values
             if active(values):
                 if isinstance(node, Load):
-                    value = memories[node.resource].get(read(node.address, values), 0)
-                    target = write(node.data, values, read(node.data, values) ^ value)
+                    value = memories[node.resource].get(_read_view(index, node.address, values), 0)
+                    target = _write_view(index, node.data, values, _read_view(index, node.data, values) ^ value)
                 elif node.op == "gphase":
                     amplitude *= cmath.exp(1j * cast(float, node.angle) * (-1 if inverse else 1))
                 elif node.op == "xor":
                     source, dest = node.operands
-                    target = write(dest, values, read(source, values) ^ read(dest, values))
+                    target = _write_view(index, dest, values, _read_view(index, source, values) ^ _read_view(index, dest, values))
                 elif node.op == "swap":
                     a, b = node.operands
-                    av, bv = read(a, values), read(b, values)
-                    target = write(b, write(a, values, bv), av)
+                    av, bv = _read_view(index, a, values), _read_view(index, b, values)
+                    target = _write_view(index, b, _write_view(index, a, values, bv), av)
                 elif node.op == "add_const":
                     ref = node.operands[0]
-                    value = read(ref, values) + cast(int, node.value) * (-1 if inverse else 1)
-                    target = write(ref, values, value & ((1 << ref.width) - 1))
+                    value = _read_view(index, ref, values) + cast(int, node.value) * (-1 if inverse else 1)
+                    target = _write_view(index, ref, values, value & ((1 << ref.width) - 1))
             result[target] = result.get(target, 0j) + amplitude
         state = {k: v for k, v in result.items() if abs(v) > 1e-15}
     return RegisterState(registers, state)

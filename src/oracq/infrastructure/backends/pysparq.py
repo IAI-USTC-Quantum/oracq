@@ -72,6 +72,7 @@ def run_pysparq(
     """
     from oracq.infrastructure.linking import uses_store
 
+    program.require_static()
     program = validate(program, require_closed=native_registry is None)
     if uses_store(program):
         raise ValidationError("the PySparQ adapter does not yet support runtime QRAM writes via Store")
@@ -332,6 +333,7 @@ def run_pysparq_rir(
     from oracq.infrastructure.linking import uses_store
     from oracq.infrastructure.serialization import dumps
 
+    program.require_static()
     program = validate(program, require_closed=True)
     if uses_store(program):
         raise ValidationError("the PySparQ RIR interpreter does not yet support runtime QRAM writes via Store")

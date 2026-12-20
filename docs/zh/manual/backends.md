@@ -24,4 +24,8 @@ oracq 将导出和执行分开。{obj}`export_originir <oracq.infrastructure.bac
 
 ## 读出
 
-RIR 核心不含测量和重置。最终测量、后选择和统计处理在宿主层完成；需要动态 OriginIR 时，可以显式使用读出适配。带 syndrome 的[纠错恢复电路](algorithms/repetition-codes.md)会保留错误信息，重新使用这些寄存器前需要适当的宿主处理。
+静态 RIR 0.1 线路可通过宿主读出适配器处理末端测量和复位。
+RIR 0.2 用 {obj}`simulate_hybrid <oracq.infrastructure.hybrid.simulate_hybrid>` 枚举测量历史，
+用 {obj}`sample_hybrid <oracq.infrastructure.hybrid.sample_hybrid>` 获取有限次抽样计数。
+原生适配器会拒绝混合输入。[混合程序教程](../tutorials/hybrid.md)演示如何在复用寄存器前测量并复位。
+静态的[重复码](algorithms/repetition-codes.md)恢复线路会保留综合征，供调用者处理。

@@ -54,9 +54,11 @@ do not treat the scale it can run as a real-hardware resource estimate.
 
 ## Readout
 
-The RIR core contains no measurement or reset. Final measurement,
-post-selection, and statistical processing happen at the host layer; when
-dynamic OriginIR is needed, the readout adapter can be used explicitly.
-Error-recovery circuits with syndromes (<a href="../zh/manual/algorithms/repetition-codes.html">repetition codes</a>)
-keep the error information, and appropriate host processing is required
-before these registers are reused.
+For static RIR 0.1 circuits the host readout adapter handles terminal
+measurements and resets. For RIR 0.2, use
+{obj}`simulate_hybrid <oracq.infrastructure.hybrid.simulate_hybrid>` to enumerate
+measurement histories or {obj}`sample_hybrid <oracq.infrastructure.hybrid.sample_hybrid>`
+for finite-shot counts. The native adapters reject hybrid inputs. The
+[hybrid tutorial](../tutorials/hybrid.md) shows how to measure and reset a
+register before reusing it. The static [repetition code](algorithms/repetition-codes.md)
+recovery circuit retains the syndrome until the caller handles it.

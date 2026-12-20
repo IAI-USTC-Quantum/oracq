@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from oracq import (
+    HYBRID_VERSION,
     Binding,
     Operation,
     RegisterState,
@@ -20,7 +21,9 @@ from oracq import (
     loads,
     run_originir,
     run_pysparq,
+    sample_hybrid,
     simulate,
+    simulate_hybrid,
     unresolved,
 )
 
@@ -52,6 +55,8 @@ def main() -> None:
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--format", choices=["yaml", "json"], default="yaml", help="RIR output text format")
     parser.add_argument("--memory", type=Path)
+    parser.add_argument("--shots", type=int, help="RIR 0.2 run: sample this many trajectories")
+    parser.add_argument("--seed", type=int, help="random seed for --shots")
     parser.add_argument("--bindings", type=Path)
     parser.add_argument("--report", type=Path, help="JSON path for the binding diagnostic report")
     parser.add_argument("--allow-open", action="store_true", help="keep the call ledger of unimplemented oracles in resource analysis")
@@ -116,7 +121,18 @@ def main() -> None:
                 print(dumps(compiled.program(), format=args.format), end="")
             return
         program = loads(args.input.read_text())
-        if args.command == "inspect":
+        hybrid = program.version == HYBRID_VERSION
+        if args.shots is not None or args.seed is not None:
+            if args.command != "run" or not hybrid or args.shots is None:
+                raise ValueError("--shots and --seed require a hybrid run with --shots")
+        if args.command == "inspect" and hybrid:
+            result = json.dumps({
+                "version": program.version, "entry": program.entry,
+                "registers": [asdict(r) for r in program.main.registers],
+                "resources": [asdict(r) for r in program.main.resources],
+                "outputs": program.outputs, "modules": sorted(program.module_map),
+            }, indent=2) + "\n"
+        elif args.command == "inspect":
             result = (
                 json.dumps(
                     describe_oracle(Operation.from_program(program)).to_dict(),
@@ -147,10 +163,7 @@ def main() -> None:
             for name, item in manifest.items():
                 path = args.bindings.parent / item["program"]
                 implementation = loads(path.read_text())
-                op = Operation(
-                    implementation.main,
-                    tuple(m for m in implementation.modules if m.name != implementation.entry),
-                )
+                op = Operation.from_program(implementation)
                 bindings[name] = Binding(op, item.get("resources", {}))
             linked = bind_with_report(program, bindings)
             if args.report:
@@ -184,7 +197,19 @@ def main() -> None:
             result = exporter(program).text
         else:
             memory = load_qram_yaml(args.memory) if args.memory else None
-            if args.backend == "originir":
+            if hybrid:
+                if args.backend != "reference" or args.native_arithmetic:
+                    raise ValueError("RIR 0.2 requires the reference backend")
+                if args.shots is None:
+                    law = simulate_hybrid(program, memory).distribution()
+                    rows = [{"values": key, "probability": p} for key, p in law.items()]
+                    payload = {"outputs": program.outputs, "distribution": rows}
+                else:
+                    samples = sample_hybrid(program, args.shots, memory, seed=args.seed)
+                    counts = [{"values": key, "count": n} for key, n in samples.items()]
+                    payload = {"outputs": program.outputs, "shots": args.shots, "counts": counts}
+                result = json.dumps(payload, indent=2) + "\n"
+            elif args.backend == "originir":
                 vector = run_originir(program, memory)
                 amplitudes = {
                     str(i): [complex(v).real, complex(v).imag]

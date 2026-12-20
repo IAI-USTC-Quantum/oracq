@@ -28,6 +28,7 @@ def main():
         ("lint", [sys.executable, "-m", "ruff", "check", "src", "tests", "examples", "tools"]),
         ("types", [sys.executable, "-m", "mypy", "src", "examples"]),
         ("core_schema", [sys.executable, "-m", "pytest", "tests/core", "tests/schema", "-q"]),
+        ("hybrid_example", [sys.executable, "examples/hybrid.py", "--output", str(output / "hybrid")]),
         (
             "contracts_example",
             [sys.executable, "examples/algorithm_contracts.py", "-o", str(output / "contracts")],

@@ -31,8 +31,9 @@ export standard RIR JSON or a strict modular gate netlist. See the
 editor and the general `compile-function` command.
 
 The package follows the [releases](https://github.com/IAI-USTC-Quantum/oracq/releases)
-page for its current version; the RIR format is **0.1**
-([full specification](docs/reference/rir.md)). Algorithms declare inputs and
+page for its current version. RIR **0.1** stores static circuits. RIR **0.2**
+adds [measurement, independent sampling and classical feedback](docs/tutorials/hybrid.md)
+at the entry point. Both formats share the [RIR specification](docs/reference/rir.md). Algorithms declare inputs and
 outputs through plain Python protocols; no language-level type-system
 extension is required.
 
@@ -40,7 +41,7 @@ extension is required.
 
 | Concept | One-liner | Manual / spec | API reference |
 |---|---|---|---|
-| RIR | Register-level IR; module calls and Repeat structures survive to the text form | [RIR 0.1 spec](docs/reference/rir.md) | [ir](docs/api/infrastructure/ir.rst) |
+| RIR | Register-level IR; module calls and Repeat structures survive to the text form | [RIR spec](docs/reference/rir.md) | [ir](docs/api/infrastructure/ir.rst) |
 | Builder | `Builder`/`Operation` three-stage generation of modules and programs | [Core concepts](docs/manual/concepts.md#modules-and-unfinished-implementations) | [builder](docs/api/infrastructure/builder.rst) |
 | Registers and views | bits/uint/qubit interpretations, slicing, reinterpretation; index 0 is the least significant bit | [Core concepts](docs/manual/concepts.md#registers-and-views) | [ir](docs/api/infrastructure/ir.rst) |
 | Open oracles and binding | Declare first, bind later: capability conjunction, candidate comparison, QRAM capture | [Binding tutorial](docs/tutorials/oracle-binding.md) | [linking](docs/api/infrastructure/linking.rst) |

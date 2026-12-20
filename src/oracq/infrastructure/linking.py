@@ -11,16 +11,18 @@ from typing import NoReturn, cast
 
 from oracq.infrastructure.builder import Operation
 from oracq.infrastructure.ir import (
-    VERSION,
+    HYBRID_VERSION,
     Adjoint,
     Call,
     Control,
+    If,
     Instruction,
     Module,
     Program,
     Ref,
     Repeat,
     Resource,
+    Sample,
     Span,
     Store,
     ValidationError,
@@ -163,19 +165,19 @@ def bind_with_report(
     ))
 
 
-def calls(nodes: tuple[Instruction, ...] | None) -> Iterator[Call]:
+def calls(nodes: tuple[Instruction, ...] | None) -> Iterator[Call | Sample]:
     """Yield all module call nodes in an instruction body, including nested structure blocks, in order of appearance.
 
     Args:
         nodes: instruction body to scan; ``None`` or an empty tuple is treated as no content.
 
     Returns:
-        Iterator[Call]: ``Call`` nodes lazily yielded in order of appearance, including inside nested blocks.
+        Iterator of live calls and fresh sampler invocations, including nested blocks.
     """
     for node in nodes or ():
-        if isinstance(node, Call):
+        if isinstance(node, (Call, Sample)):
             yield node
-        elif isinstance(node, (Repeat, Control, Adjoint)):
+        elif isinstance(node, (Repeat, Control, Adjoint, If)):
             yield from calls(node.body)
 
 
@@ -191,7 +193,7 @@ def stores(nodes: tuple[Instruction, ...] | None) -> Iterator[Store]:
     for node in nodes or ():
         if isinstance(node, Store):
             yield node
-        elif isinstance(node, (Repeat, Control, Adjoint)):
+        elif isinstance(node, (Repeat, Control, Adjoint, If)):
             yield from stores(node.body)
 
 
@@ -280,7 +282,7 @@ def capability_table(program: Program) -> dict[str, dict[str, bool]]:
         result: dict[str, bool] = {
             cap: cast(bool, attrs.get(cap, True)) for cap in ("supports_adjoint", "supports_controlled")
         }
-        if module.body is not None and any(True for _ in stores(module.body)):
+        if (program.version == HYBRID_VERSION and name == program.entry) or any(stores(module.body)):
             result = {cap: False for cap in result}
         for call in calls(module.body):
             child = infer(call.module)
@@ -487,14 +489,14 @@ def bind(program: Program | Operation, bindings: dict[str, Binding | Operation])
             return None
         result: list[Instruction] = []
         for node in nodes:
-            if isinstance(node, Call):
+            if isinstance(node, (Call, Sample)):
                 values = tuple(
                     local_names[owner][r[1:]] if r.startswith("@") else r for r in node.resources
                 )
                 values += tuple(local_names[owner][key] for key, _ in additions[node.module])
                 values = tuple(values[i] for i in permutations[node.module])
                 result.append(replace(node, resources=values))
-            elif isinstance(node, (Repeat, Control, Adjoint)):
+            elif isinstance(node, (Repeat, Control, Adjoint, If)):
                 # When the incoming node.body is a concrete tuple, rewrite must return a tuple (None only comes from a None input).
                 result.append(
                     replace(node, body=cast("tuple[Instruction, ...]", rewrite(node.body, owner)))
@@ -515,4 +517,4 @@ def bind(program: Program | Operation, bindings: dict[str, Binding | Operation])
         )
         for key, module in sorted(modules.items())
     )
-    return validate(Program(program.entry, linked, VERSION))
+    return validate(replace(program, modules=linked))

@@ -110,14 +110,19 @@ from oracq.infrastructure.estimate import (
     estimate_resources,
 )
 from oracq.infrastructure.execution import RegisterState, simulate
+from oracq.infrastructure.hybrid import HybridBranch, HybridResult, sample_hybrid, simulate_hybrid
 from oracq.infrastructure.ir import (
+    HYBRID_VERSION,
     QRAM,
     VERSION,
     Adjoint,
     Bits,
     Call,
+    Classical,
     Control,
+    If,
     Load,
+    Measure,
     Module,
     Primitive,
     Program,
@@ -127,6 +132,7 @@ from oracq.infrastructure.ir import (
     RegType,
     Repeat,
     Resource,
+    Sample,
     SInt,
     Span,
     Store,
@@ -169,15 +175,21 @@ from oracq.infrastructure.validation import validate
 from ._compat import install as _install_compatibility
 
 __all__ = [
+    "HYBRID_VERSION",
     "VERSION",
     "Adjoint",
     "Bits",
     "BlockEncoding",
     "Builder",
     "Call",
+    "Classical",
     "Control",
     "Generator",
+    "HybridBranch",
+    "HybridResult",
+    "If",
     "Load",
+    "Measure",
     "Module",
     "Operation",
     "OriginIRArtifact",
@@ -196,6 +208,7 @@ __all__ = [
     "Repeat",
     "Resource",
     "SInt",
+    "Sample",
     "Span",
     "Store",
     "UInt",
@@ -217,8 +230,10 @@ __all__ = [
     "run_originir",
     "run_pysparq",
     "run_pysparq_rir",
+    "sample_hybrid",
     "scale",
     "simulate",
+    "simulate_hybrid",
     "validate",
     "zero",
 ]

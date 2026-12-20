@@ -9,9 +9,11 @@ Infrastructure API
    backends/pysparq
    backends/quantikz
    backends/strict
+   boolean_synthesis
    builder
    estimate
    execution
+   hybrid
    ir
    layout
    linking
@@ -22,6 +24,7 @@ Infrastructure API
    mathfunc/numeric
    native
    qmem
+   qram_compile
    qram_schema
    readout
    serialization

@@ -10,6 +10,10 @@
 
 {obj}`Builder <oracq.infrastructure.builder.Builder>` 用来构造模块，{obj}`Operation <oracq.infrastructure.builder.Operation>` 表示一个模块及其依赖，{obj}`Program <oracq.infrastructure.ir.Program>` 则包含入口可用的完整模块集合。调用 `operation.program()` 会检查结构，不会运行量子算法。
 
+需要中间读出时，用 {obj}`Builder.finish_hybrid <oracq.infrastructure.builder.Builder.finish_hybrid>`
+直接返回完整程序。入口可以混合使用线路指令、经典计算和条件分支。
+[混合程序教程](../tutorials/hybrid.md)说明如何选择测量当前视图或独立采样。
+
 ## 寄存器与视图
 
 寄存器按名字和位宽定义。下标 0 表示最低位，切片使用 Python 的左闭右开规则。{obj}`fuse <oracq.infrastructure.ir.fuse>` 可以把不同寄存器的片段拼成一个逻辑视图；`reinterpret` 只改变位模式的数值解释（完整语义见 [RIR 规范](../reference/rir.md#23-寄存器引用与视图)）。

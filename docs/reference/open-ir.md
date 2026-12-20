@@ -4,6 +4,14 @@
 
 This chapter defines the behavior of open declarations in RIR 0.1. For background from the algorithm-protocol and contract perspective see the manual chapter [Conventions owned by algorithms: starting from one gate](../manual/contracts.md).
 
+In [RIR 0.2](rir.md#hybrid-entry-programs), these rules apply to the static
+subroutines of a hybrid entry. {obj}`Sample <oracq.infrastructure.ir.Sample>`
+can name a slot that will be bound later. Slot discovery follows sampler
+edges and calls in conditional blocks even when a particular run would skip
+the block. Binding preserves the entry's classical outputs and forwards
+captured read-only banks to the sampler. A hybrid entry has neither coherent
+control nor adjoint capability.
+
 ## An open declaration is not an identity operation
 
 `Module.body` has two forms:

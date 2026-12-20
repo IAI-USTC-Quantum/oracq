@@ -1,7 +1,7 @@
 oracq 包总览
 ==================
 
-根包 ``oracq`` 汇总导出公开 API（共 143 个名字）。
+根包 ``oracq`` 汇总导出公开 API（共 153 个名字）。
 名字按定义模块分组；模块标题链接到对应 API 页，成员链接到模块页内的完整说明。
 
 基础设施 API
@@ -31,8 +31,11 @@ oracq 包总览
 :doc:`寄存器参考执行器 <infrastructure/execution>`
     ``oracq.infrastructure.execution`` —— :obj:`RegisterState <oracq.infrastructure.execution.RegisterState>`、:obj:`simulate <oracq.infrastructure.execution.simulate>`
 
+:doc:`混合程序执行与经典输出 <infrastructure/hybrid>`
+    ``oracq.infrastructure.hybrid`` —— :obj:`HybridBranch <oracq.infrastructure.hybrid.HybridBranch>`、:obj:`HybridResult <oracq.infrastructure.hybrid.HybridResult>`、:obj:`sample_hybrid <oracq.infrastructure.hybrid.sample_hybrid>`、:obj:`simulate_hybrid <oracq.infrastructure.hybrid.simulate_hybrid>`
+
 :doc:`RIR 对象 <infrastructure/ir>`
-    ``oracq.infrastructure.ir`` —— :obj:`VERSION <oracq.infrastructure.ir.VERSION>`、:obj:`Adjoint <oracq.infrastructure.ir.Adjoint>`、:obj:`Bits <oracq.infrastructure.ir.Bits>`、:obj:`Call <oracq.infrastructure.ir.Call>`、:obj:`Control <oracq.infrastructure.ir.Control>`、:obj:`Load <oracq.infrastructure.ir.Load>`、:obj:`Module <oracq.infrastructure.ir.Module>`、:obj:`Primitive <oracq.infrastructure.ir.Primitive>`、:obj:`Program <oracq.infrastructure.ir.Program>`、:obj:`QRAM <oracq.infrastructure.ir.QRAM>`、:obj:`Rational <oracq.infrastructure.ir.Rational>`、:obj:`Ref <oracq.infrastructure.ir.Ref>`、:obj:`Register <oracq.infrastructure.ir.Register>`、:obj:`RegType <oracq.infrastructure.ir.RegType>`、:obj:`Repeat <oracq.infrastructure.ir.Repeat>`、:obj:`Resource <oracq.infrastructure.ir.Resource>`、:obj:`SInt <oracq.infrastructure.ir.SInt>`、:obj:`Span <oracq.infrastructure.ir.Span>`、:obj:`Store <oracq.infrastructure.ir.Store>`、:obj:`UInt <oracq.infrastructure.ir.UInt>`、:obj:`ValidationError <oracq.infrastructure.ir.ValidationError>`、:obj:`fuse <oracq.infrastructure.ir.fuse>`
+    ``oracq.infrastructure.ir`` —— :obj:`HYBRID_VERSION <oracq.infrastructure.ir.HYBRID_VERSION>`、:obj:`VERSION <oracq.infrastructure.ir.VERSION>`、:obj:`Adjoint <oracq.infrastructure.ir.Adjoint>`、:obj:`Bits <oracq.infrastructure.ir.Bits>`、:obj:`Call <oracq.infrastructure.ir.Call>`、:obj:`Classical <oracq.infrastructure.ir.Classical>`、:obj:`Control <oracq.infrastructure.ir.Control>`、:obj:`If <oracq.infrastructure.ir.If>`、:obj:`Load <oracq.infrastructure.ir.Load>`、:obj:`Measure <oracq.infrastructure.ir.Measure>`、:obj:`Module <oracq.infrastructure.ir.Module>`、:obj:`Primitive <oracq.infrastructure.ir.Primitive>`、:obj:`Program <oracq.infrastructure.ir.Program>`、:obj:`QRAM <oracq.infrastructure.ir.QRAM>`、:obj:`Rational <oracq.infrastructure.ir.Rational>`、:obj:`Ref <oracq.infrastructure.ir.Ref>`、:obj:`Register <oracq.infrastructure.ir.Register>`、:obj:`RegType <oracq.infrastructure.ir.RegType>`、:obj:`Repeat <oracq.infrastructure.ir.Repeat>`、:obj:`Resource <oracq.infrastructure.ir.Resource>`、:obj:`SInt <oracq.infrastructure.ir.SInt>`、:obj:`Sample <oracq.infrastructure.ir.Sample>`、:obj:`Span <oracq.infrastructure.ir.Span>`、:obj:`Store <oracq.infrastructure.ir.Store>`、:obj:`UInt <oracq.infrastructure.ir.UInt>`、:obj:`ValidationError <oracq.infrastructure.ir.ValidationError>`、:obj:`fuse <oracq.infrastructure.ir.fuse>`
 
 :doc:`绑定与能力分析 <infrastructure/linking>`
     ``oracq.infrastructure.linking`` —— :obj:`Binding <oracq.infrastructure.linking.Binding>`、:obj:`OracleRequirement <oracq.infrastructure.linking.OracleRequirement>`、:obj:`bind <oracq.infrastructure.linking.bind>`、:obj:`capabilities <oracq.infrastructure.linking.capabilities>`、:obj:`unresolved <oracq.infrastructure.linking.unresolved>`、:obj:`BindingError <oracq.infrastructure.linking.BindingError>`、:obj:`BindingReport <oracq.infrastructure.linking.BindingReport>`、:obj:`BindingResult <oracq.infrastructure.linking.BindingResult>`、:obj:`bind_with_report <oracq.infrastructure.linking.bind_with_report>`
@@ -57,6 +60,9 @@ oracq 包总览
 
 :doc:`QRAM 指针式读写 <infrastructure/qmem>`
     ``oracq.infrastructure.qmem`` —— :obj:`QMem <oracq.infrastructure.qmem.QMem>`、:obj:`QPtr <oracq.infrastructure.qmem.QPtr>`
+
+:doc:`qram_compile <infrastructure/qram_compile>`
+    ``oracq.infrastructure.qram_compile`` —— :obj:`compile_qram <oracq.infrastructure.qram_compile.compile_qram>`
 
 :doc:`QRAM YAML 内存格式 <infrastructure/qram_schema>`
     ``oracq.infrastructure.qram_schema`` —— :obj:`dump_qram_yaml <oracq.infrastructure.qram_schema.dump_qram_yaml>`、:obj:`load_qram_yaml <oracq.infrastructure.qram_schema.load_qram_yaml>`、:obj:`RegisteredQRAM <oracq.infrastructure.qram_schema.RegisteredQRAM>`、:obj:`register_qram <oracq.infrastructure.qram_schema.register_qram>`

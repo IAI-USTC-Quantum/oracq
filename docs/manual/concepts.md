@@ -17,6 +17,11 @@ holds the complete set of modules available to the entry point. Calling
 `operation.program()` checks the structure; it does not run the quantum
 algorithm.
 
+For intermediate readout, {obj}`Builder.finish_hybrid <oracq.infrastructure.builder.Builder.finish_hybrid>`
+returns the full program directly. Its entry mixes circuit instructions with
+classical computation and branching. The [hybrid tutorial](../tutorials/hybrid.md)
+shows when to measure a live view and when to draw fresh samples.
+
 ## Registers and views
 
 Registers are defined by name and bit width. Index 0 is the least significant

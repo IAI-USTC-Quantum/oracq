@@ -10,7 +10,7 @@ from oracq.infrastructure.backends.originir import OriginIRArtifact, export_orig
 from oracq.infrastructure.backends.pysparq import run_pysparq
 from oracq.infrastructure.estimate import ResourceEstimate, estimate_resources
 from oracq.infrastructure.execution import RegisterState, check_memory
-from oracq.infrastructure.ir import Call, Instruction, Load, Program, ValidationError
+from oracq.infrastructure.ir import Call, Instruction, Load, Program, Sample, ValidationError
 from oracq.infrastructure.native import NativeRegistry
 from oracq.infrastructure.qram_schema import RegisteredQRAM
 from oracq.infrastructure.serialization import dumps
@@ -49,7 +49,7 @@ def resolve_memory(program: Program, banks: tuple[RegisteredQRAM, ...]) -> dict[
                     if target in memories and memories[target] != cells:
                         raise ValidationError("multiple QRAM snapshots resolve to the same entry resource " + target)
                     memories[target] = cells
-                elif isinstance(node, Call):
+                elif isinstance(node, (Call, Sample)):
                     visit(node.module, {r.name: mapping[actual] for r, actual in zip(modules[node.module].resources, node.resources, strict=True)})
                 elif hasattr(node, "body"):
                     walk(node.body)

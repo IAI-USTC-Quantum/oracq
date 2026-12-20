@@ -18,7 +18,7 @@ oracq emit program.rir.yaml --basis toffoli-u3-cz -o basis.originir
 
 {obj}`validate <oracq.infrastructure.validation.validate>` checks the
 structure and reports the open status. `inspect` prints the registers,
-resources, and capability description of the entry. `requirements` lists the
+resources, and circuit capabilities for a static program. For a hybrid entry it lists the modules and classical outputs alongside the registers and resources. `requirements` lists the
 unimplemented oracles reachable from the entry together with their call paths.
 
 ## Binding implementations
@@ -67,6 +67,20 @@ diagnostics named by `--report` are still written, and the command exits with
 a non-zero status.
 
 ## Execution
+
+For [RIR 0.2](../reference/rir.md#hybrid-entry-programs) the reference
+backend reports the floating-point joint distribution by default.
+`--shots` repeats the whole program and returns counts in the declared
+output order. `--seed` makes those draws reproducible. Each invocation of
+`Sample` still uses the shot count written in the program. The
+[hybrid tutorial](../tutorials/hybrid.md) explains both counts.
+
+```bash
+python examples/hybrid.py --output out/hybrid
+oracq validate out/hybrid/sampled_vote.json
+oracq run out/hybrid/sampled_vote.json
+oracq run out/hybrid/sampled_vote.json --shots 1000 --seed 7
+```
 
 ```bash
 oracq run closed.rir.yaml --memory memory.qram.yaml

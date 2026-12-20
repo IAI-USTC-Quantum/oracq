@@ -2,11 +2,11 @@
 
 <a href="../../reference/rir.html">English</a> · **简体中文**
 
-本规范定义 RIR 0.1。开放声明、能力与绑定的详细规则见[开放 IR](open-ir.md)；Python 生成层中寄存器与视图的操作入门见手册[操作、寄存器与生成过程](../manual/concepts.md#寄存器与视图)。
+本规范定义 RIR 0.1 静态线路和 RIR 0.2 [混合入口程序](#混合入口程序)。开放声明、能力与绑定的详细规则见[开放 IR](open-ir.md)；Python 生成层中寄存器与视图的操作入门见手册[操作、寄存器与生成过程](../manual/concepts.md#寄存器与视图)。
 
-规范日期：2026-09-19。Python API、序列化器、参考执行器与后端适配器必须遵守本文。JSON Schema 只覆盖对象形状；跨节点约束由 validate 检查。
+规范更新于 2026-12-19。Python API、序列化器、参考执行器与后端适配器必须遵守本文。JSON Schema 只覆盖对象形状；跨节点约束由 validate 检查。
 
-本规范将 RIR 作为一个完整的语言层规范来组织，分为五个部分：
+前五部分定义 RIR 0.1，最后一节规定 0.2 的入口扩展。
 
 - **第 1 部分：设计定位**——RIR 表达什么、不表达什么；
 - **第 2 部分：数据模型**——对象模型、存储类型与位序、寄存器引用与视图；
@@ -20,7 +20,7 @@
 
 RIR 表示已经完成编译期参数求值的量子操作。所有寄存器宽度、整数常量和旋转角度均已具体化。RIR 保留模块定义、模块调用、静态重复、控制及伴随块，不要求展开成量子位级线路。
 
-RIR 的已实现主体由酉操作构成；未实现模块以开放声明表示。它不包含测量、重置、运行期经典反馈或不透明 Python callback。对固定的外部 QRAM 内容，所有合法指令在完整量子空间上具有下文规定的酉语义；唯一的例外是 Store——QRAM 随机写按经典存储单元建模，它演化内存映射本身而不是量子态（见 3.2 节），因此只能出现在模块体的非控制、非伴随位置。
+在 0.1 中，未实现模块以开放声明表示。测量、复位和运行时经典反馈需要 0.2 入口。两个版本都不允许不透明的 Python 回调。对固定的外部 QRAM 内容，所有合法指令在完整量子空间上具有下文规定的酉语义；唯一的例外是 Store——QRAM 随机写按经典存储单元建模，它演化内存映射本身而不是量子态（见 3.2 节），因此只能出现在模块体的非控制、非伴随位置。
 
 公开工作区和信号寄存器出现在调用接口中；模块还可以通过 locals 声明私有零输入、零输出工作区。结构验证不提供任意辅助位复净证明。
 
@@ -28,7 +28,7 @@ RIR 的已实现主体由酉操作构成；未实现模块以开放声明表示�
 
 ### 2.1 对象模型
 
-Program 具有 entry、modules 和 version 三个字段。当前 version 为字符串 "0.1"。entry 必须引用一个已定义模块。
+静态 Program 具有 entry、modules 和 version 三个字段，version 为字符串 "0.1"。entry 必须引用一个已定义模块。
 
 Module 具有 name、registers、resources、body、attributes 和 locals。registers 是有序量子参数列表，resources 是有序 QRAM 参数列表，body 是有序指令体，或表示开放声明的 null。attributes 是由键和值组成的有序二元组列表。属性值只允许字符串、整数、有限浮点数或布尔值。
 
@@ -937,3 +937,79 @@ version: '0.1'
 - 两条指令的 `address`/`data` 宽度与 {obj}`QRAM(2, 4) <oracq.infrastructure.ir.QRAM>` 声明逐一相符；Store 位于模块体顶层，满足「不出现在 Control/Adjoint 体内」的结构约束（3.5、3.6 节）。
 - 含 Store 的模块不具备 `supports_adjoint`/`supports_controlled` 能力；本例没有被控或伴随调用，验证通过（4.1 节、开放 IR）。
 - `QMem` 的指针、偏移与多维视图是 Python 生成阶段的寻址糖衣：地址表达式物化为寄存器算术后，落在 IR 里的仍然只是 Primitive、Load 与 Store（第 1 部分设计定位）。
+
+## 混合入口程序
+
+RIR 0.2 允许在入口模块中使用经典字和中间观测。用
+{obj}`Builder.finish_hybrid <oracq.infrastructure.builder.Builder.finish_hybrid>`
+指定输出顺序，返回的 {obj}`Program <oracq.infrastructure.ir.Program>` 可以保存、验证、绑定和执行。
+[测量与采样教程](../tutorials/hybrid.md)提供可运行的示例。
+
+### 编码与作用域
+
+除下述扩展外，静态规范仍然适用。顶层 `Program` 的 `version` 为 `"0.2"`，
+必填的 `outputs` 是非空的经典标识符数组，名称不能重复。0.1 文本不带 `outputs`。
+两个版本共用[同一份 JSON Schema](schemas/rir.schema.json)。下列字段在 YAML 和 JSON 中都必须写出，
+包括 `reset` 和取空值的 `value`。
+
+```text
+hybrid-program = Program { entry: name, modules: module*, version: "0.2", outputs: name+ }
+entry-step = primitive | load | call | control | adjoint
+           | Repeat { count: integer, body: entry-step* }
+           | Classical { target: name, op: operation, arguments: (name | natural)* }
+           | Measure { register: ref, target: name, reset: boolean }
+           | Sample { module: name, register: ref, target: name,
+                      shots: integer, value: natural | null, resources: name* }
+           | If { condition: name, value: natural, body: entry-step* }
+```
+
+入口必须有实现和非空的公开量子接口，不能声明私有工作区。只有入口及其 `If` 和 `Repeat` 块
+可以使用四种新增节点。相干 `Control` 和 `Adjoint` 内仍可放静态线路。
+混合入口不能被调用、采样、相干控制或求伴随。静态被调模块可以有需要复净的私有工作区。
+整张模块表中的 QRAM 都只读。`Sample` 和调用一样参与环检测、开放槽位发现、绑定与资源转发。
+
+程序从全零量子态和空经典存储开始。经典字名不得与入口寄存器或资源重名。
+读取或输出经典字之前，所有路径都必须已为它赋值。`If` 仅在进入块时比较一次。
+块内可以更新已有变量，但仅在条件块内新建的变量在块外不可用。
+正次数的 `Repeat` 会把块内无条件赋值带到块外。零次的块也要通过结构检查，但不产生赋值。
+计数上限沿用 0.1。用标志位控制固定次数循环，可以在成功后停止尝试，并保留预算耗尽的概率。
+
+### 经典运算
+
+{obj}`Classical <oracq.infrastructure.ir.Classical>` 先在写入前的存储中读取全部参数，再更新目标。
+值是任意精度的自然数。整数字面量不接受布尔值或浮点数。标识符读取整个字。
+指令不执行回调，也不做有符号转换。
+
+| 运算 | 参数 | 结果 |
+|---|---|---|
+| `copy`、`popcount`、`parity` | `a` | 原值、置位数或置位数模二 |
+| `add`、`sub` | `a, b` | 和，或下限为零的差 |
+| `and`、`or`、`xor` | `a, b` | 高位补零后按位运算 |
+| `eq`、`lt`、`ge` | `a, b` | 相等、小于或大于等于，成立返回一，否则返回零 |
+| `select` | `a, b, c` | `a` 非零时返回 `b`，否则返回 `c` |
+
+### 测量与独立采样
+
+{obj}`Measure <oracq.infrastructure.ir.Measure>` 在计算基下测量当前线路的非空视图。
+令 $P_v$ 投影到按视图从低到高读取结果为 $v$ 的全部基坐标。对归一化态 $\psi$，
+结果 $v$ 的概率为 $p_v=\|P_v\psi\|^2$。每个正概率分支写入 $v$，从 $P_v\psi/\sqrt{p_v}$ 继续。
+当 `reset` 为真时，投影后再把测得为一的位翻转到零。其余量子位保留对应的条件态。
+相同经典输出按概率相加，不同测量历史的振幅不会发生干涉。
+
+{obj}`Sample <oracq.infrastructure.ir.Sample>` 在独立的全零寄存器上运行静态模块。
+非空视图引用采样模块的公开寄存器，资源实参属于调用者。每次试验都使用同一份只读快照重新制备，
+当前线路的量子态保持不变。若 `value` 为空，则 `shots` 必须等于一，写入原始结果。
+否则 `value` 必须落在被采样视图的取值范围内，`shots` 在 $[1,2^{63}-1]$ 内。
+若单次命中概率为 $p$，在 $n$ 次独立试验中写入 $k$ 的概率为
+$\binom{n}{k}p^k(1-p)^{n-k}$。两种结果都可以供后续的 {obj}`If <oracq.infrastructure.ir.If>` 使用。
+
+### 执行边界
+
+{obj}`simulate_hybrid <oracq.infrastructure.hybrid.simulate_hybrid>` 用浮点数枚举各条历史，
+沿用参考线路执行器 $10^{-15}$ 的振幅截断阈值。极小的概率也可能下溢。默认上限为 4096 条历史、
+每条历史 65536 个稀疏基坐标和总计 1000000 步，每次独立制备都计入步数。
+{obj}`sample_hybrid <oracq.infrastructure.hybrid.sample_hybrid>` 逐条执行随机轨迹，每条轨迹单独计步。
+两者都要求可达的开放槽位已绑定。执行采用理想程序模型，抽样频率是对分布的估计。
+
+静态模拟、门与 QRAM 资源估计、线路绘图、QRAM 编译和原生导出或执行会拒绝 0.2 程序。
+静态子程序仍可单独估计或导出。仅统计线路的成本不包括经典运算、测量、复位以及随分支变化的调用次数。

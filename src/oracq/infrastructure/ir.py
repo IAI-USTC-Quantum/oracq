@@ -1,4 +1,4 @@
-"RIR v0.1: immutable, serializable register-level operation graph."
+"Immutable RIR circuits and hybrid entry programs."
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from typing import TypeAlias
 
 VERSION = "0.1"
-"""Current RIR specification version; the default ``version`` value for newly created ``Program`` objects."""
+"""Default version for static circuits."""
+
+HYBRID_VERSION = "0.2"
+"""Version for hybrid entry programs with explicit classical outputs."""
 
 
 class ValidationError(ValueError):
@@ -317,7 +320,56 @@ class Adjoint:
     body: tuple[Instruction, ...]
 
 
-Instruction: TypeAlias = Primitive | Load | Store | Call | Repeat | Control | Adjoint
+@dataclass(frozen=True)
+class Measure:
+    """Project a live view in the computational basis and write its unsigned outcome.
+
+    With ``reset``, also return the measured bits to zero on each branch.
+    """
+
+    register: Ref
+    target: str
+    reset: bool = False
+
+
+@dataclass(frozen=True)
+class Sample:
+    """Read a view of a fresh, zero-input module without touching the live state.
+
+    With no ``value``, return one raw word. Otherwise return the count of
+    matches to ``value`` in ``shots`` independent preparations. The view is in
+    the sampler's public register namespace. Resources are actual bank names.
+    """
+
+    module: str
+    register: Ref
+    target: str
+    shots: int = 1
+    value: int | None = None
+    resources: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Classical:
+    """Write a natural-number expression over literals and previously assigned words."""
+
+    target: str
+    op: str
+    arguments: tuple[str | int, ...]
+
+
+@dataclass(frozen=True)
+class If:
+    """Execute a block once if the named classical word equals the literal value."""
+
+    condition: str
+    value: int
+    body: tuple[Instruction, ...]
+
+
+Instruction: TypeAlias = (
+    Primitive | Load | Store | Call | Repeat | Control | Adjoint | Measure | Sample | Classical | If
+)
 """Union type alias of RIR instruction nodes."""
 
 
@@ -349,12 +401,19 @@ class Program:
     Attributes:
         entry: entry module name; must refer to a module defined in ``modules``.
         modules: all module definitions; definitions are shared across call sites without copying bodies.
-        version: RIR version string; the reader additionally accepts historic versions ``0.1`` and ``0.2``.
+        version: ``0.1`` for a static circuit or ``0.2`` for a hybrid entry program.
+        outputs: ordered classical word names, serialized only in version 0.2.
     """
 
     entry: str
     modules: tuple[Module, ...]
     version: str = VERSION
+    outputs: tuple[str, ...] = ()
+
+    def require_static(self) -> None:
+        """Reject hybrid inputs at circuit-only execution and transformation boundaries."""
+        if self.version != VERSION:
+            raise ValidationError("this operation requires static RIR 0.1, use simulate_hybrid for RIR 0.2")
 
     @property
     def module_map(self) -> dict[str, Module]:

@@ -7,13 +7,17 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeAlias
 
+from oracq.infrastructure import ir
 from oracq.infrastructure.ir import (
     QRAM,
     Adjoint,
     Call,
+    Classical,
     Control,
+    If,
     Instruction,
     Load,
+    Measure,
     Module,
     Primitive,
     Program,
@@ -22,6 +26,7 @@ from oracq.infrastructure.ir import (
     RegType,
     Repeat,
     Resource,
+    Sample,
     Span,
     Store,
     ValidationError,
@@ -97,6 +102,7 @@ class Operation:
             Operation: operation whose entry is ``program.main`` and whose dependencies are all remaining modules.
         """
         validate(program)
+        program.require_static()
         return cls(program.main, tuple(m for m in program.modules if m.name != program.entry))
 
     def program(self) -> Program:
@@ -338,6 +344,15 @@ class Builder:
         target = operation.module
         if set(arguments) != {r.name for r in target.registers}:
             raise ValidationError("module call quantum argument names do not match")
+        banks = self._register_dependency(operation, resources)
+        self.emit(
+            Call(target.name, tuple(arguments[r.name] for r in target.registers), banks)
+        )
+
+    def _register_dependency(
+        self, operation: Operation, resources: dict[str, str] | None
+    ) -> tuple[str, ...]:
+        target = operation.module
         resources = resources or {}
         if set(resources) != {r.name for r in target.resources}:
             raise ValidationError("module call resource argument names do not match")
@@ -346,13 +361,42 @@ class Builder:
             if existing is not None and existing != module:
                 raise ValidationError(f"conflicting definitions for module name: {module.name}")
             self._dependencies[module.name] = module
-        self.emit(
-            Call(
-                target.name,
-                tuple(arguments[r.name] for r in target.registers),
-                tuple(resources[r.name] for r in target.resources),
-            )
-        )
+        return tuple(resources[r.name] for r in target.resources)
+
+    def measure(self, register: Ref, target: str, *, reset: bool = False) -> None:
+        """Measure the live view into a classical word and optionally reset the view."""
+        self.emit(Measure(register, target, reset))
+
+    def sample(
+        self,
+        operation: Operation,
+        register: str | Ref,
+        target: str,
+        *,
+        shots: int = 1,
+        value: int | None = None,
+        resources: dict[str, str] | None = None,
+    ) -> None:
+        """Sample a fresh operation from zero, returning a word or a count of matches.
+
+        ``register`` names a public sampler register or a view of sampler registers.
+        Supply ``value`` to count hits in independent shots.
+        """
+        if isinstance(register, str):
+            formal = next((r for r in operation.module.registers if r.name == register), None)
+            if formal is None:
+                raise ValidationError(f"unknown sampler register: {register}")
+            register = Ref((Span(formal.name, 0, formal.type.width),), formal.type)
+        banks = self._register_dependency(operation, resources)
+        self.emit(Sample(operation.module.name, register, target, shots, value, banks))
+
+    def classical(self, target: str, op: str, *arguments: str | int) -> None:
+        """Compute an unsigned classical word from named words and nonnegative literals."""
+        self.emit(Classical(target, op, arguments))
+
+    def if_equal(self, condition: str, value: int = 1) -> AbstractContextManager[Builder]:
+        """Run the body when a classical word equals a literal, testing once on entry."""
+        return self._block(lambda body: If(condition, value, body))
 
     @contextmanager
     def _block(
@@ -404,18 +448,10 @@ class Builder:
         """
         return self._block(Adjoint)
 
-    def finish(self) -> Operation:
-        """Finish construction: assemble the module with all registered dependencies, validate and return an ``Operation``, then close the builder.
-
-        Returns:
-            Operation: operation whose entry is the module built here and whose dependencies are the registered callees.
-
-        Raises:
-            ValidationError: the builder is already closed, scopes are still open, or the assembled result violates RIR rules.
-        """
+    def _assemble(self) -> Operation:
         if self._closed or len(self._frames) != 1:
             raise ValidationError("the builder is already closed or control blocks are still open")
-        operation = Operation(
+        return Operation(
             Module(
                 self.name,
                 self.registers,
@@ -426,6 +462,22 @@ class Builder:
             ),
             tuple(self._dependencies[k] for k in sorted(self._dependencies)),
         )
+
+    def finish_hybrid(self, *outputs: str) -> Program:
+        """Close the hybrid entry and return a validated RIR 0.2 program.
+
+        Each output word must be assigned on every path. Only static operations
+        can be called as subroutines or run on fresh registers by ``sample``.
+        """
+        operation = self._assemble()
+        modules = tuple(sorted((*operation.dependencies, operation.module), key=lambda m: m.name))
+        program = validate(Program(self.name, modules, ir.HYBRID_VERSION, outputs))
+        self._closed = True
+        return program
+
+    def finish(self) -> Operation:
+        """Validate and close a static circuit. Use ``finish_hybrid`` for classical effects."""
+        operation = self._assemble()
         operation.program()
         self._closed = True
         return operation
