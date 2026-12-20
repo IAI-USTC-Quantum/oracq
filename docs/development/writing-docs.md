@@ -125,6 +125,10 @@ uv run python tools/generate_api_docs.py --lang all
 uv run python tools/build_docs.py --lang all
 ```
 
+Both Sphinx builds use `docs/_ext/api_language_links.py` to add a link
+below each generated API title. Keep the same relative filenames in both
+`api/` directories so the switch takes readers to the corresponding page.
+
 The generator also produces `docs/api/toplevel.rst` (and its Chinese twin
 `docs/zh/api/toplevel.rst`) from the root package's `oracq.__all__` — the
 package-overview page that links to each module page grouped by defining

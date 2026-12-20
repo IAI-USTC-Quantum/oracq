@@ -43,6 +43,8 @@ uv run python tools/generate_api_docs.py
 uv run sphinx-build -W --keep-going -b html docs out/docs/html
 ```
 
+构建时，`docs/_ext/api_language_links.py` 会在生成的 API 页面标题下方插入另一语言的同页链接。中英文 `api/` 目录使用相同的相对文件名。两种语言的构建共用该扩展。
+
 生成器还会从根包 `oracq.__all__` 产出 `docs/api/toplevel.rst`（包总览页，按定义模块分组链接到各模块页）；新增根导出名字或调整 `__all__` 后同样需要重跑生成器。生成器内 `TITLES` 表维护每个模块的中文页标题，新模块记得补一条。旧导入路径中，持有活跃实现的兼容模块（`oracq.applications.legacy`、`oracq.algorithms.qode.legacy`）保留独立 API 页；纯转发层不重复列出。
 
 API 通过 autodoc 导入实际源码，不使用 mock 导入。可选后端必须继续在执行入口导入，以便在核心环境中构建文档。完整使用方式参见 <a href="https://www.sphinx-doc.org/en/master/usage/extensions/autodoc.html">Sphinx autodoc</a>。

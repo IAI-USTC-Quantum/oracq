@@ -27,6 +27,7 @@ extensions = [
     "sphinx.ext.doctest",
     "sphinxcontrib.mermaid",
     "search_support",
+    "api_language_links",
 ]
 html_search_language = "en"
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
